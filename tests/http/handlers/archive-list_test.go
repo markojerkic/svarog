@@ -73,6 +73,10 @@ func TestArchiveSearchOlderPage(t *testing.T) {
 	require.Equal(t, http.StatusOK, first.Code)
 	require.Contains(t, first.Body.String(), `id="log-scroll-container"`)
 	require.Contains(t, first.Body.String(), `id="log-search-dialog"`)
+	// Following an old search produces a canonical millisecond continuation.
+	params.Set("from", "1700000000000")
+	params.Set("to", "1710000000000")
+	params.Set("unit", "ms")
 	params.Set("older_cursor", "next")
 	require.Contains(t, html.UnescapeString(first.Body.String()), `hx-get="`+path+"?"+params.Encode()+`"`)
 	require.Contains(t, first.Body.String(), "Load older")
@@ -83,6 +87,8 @@ func TestArchiveSearchOlderPage(t *testing.T) {
 	require.Equal(t, http.StatusOK, last.Code)
 	require.Len(t, stub.searches, 2)
 	require.Equal(t, "next", stub.searches[1].OlderCursor)
+	require.Equal(t, stub.searches[0].From, stub.searches[1].From)
+	require.Equal(t, stub.searches[0].To, stub.searches[1].To)
 	require.Contains(t, last.Body.String(), "Showing 201 of 201")
 	require.Contains(t, last.Body.String(), "last record")
 	require.Contains(t, last.Body.String(), "data-log-message", "continuations use the shared log row")
@@ -157,10 +163,11 @@ func TestArchiveSearchFromURL(t *testing.T) {
 	require.Contains(t, response.Body.String(), `name="instance" value="worker"`)
 	require.Empty(t, stub.searches)
 
-	params.Set("from", "1774738800")
+	params.Set("unit", "ms")
+	params.Set("from", "1774738800123")
 	require.Equal(t, http.StatusBadRequest, get(params).Code)
 	require.Empty(t, stub.searches)
-	params.Set("to", "1774821600")
+	params.Set("to", "1774821600456")
 	for _, requestType := range []string{"partial", "full"} {
 		req := httptest.NewRequest(http.MethodGet, path+"?"+params.Encode(), nil)
 		req.Header.Set("HX-Request", "true")
@@ -178,8 +185,8 @@ func TestArchiveSearchFromURL(t *testing.T) {
 	}
 	require.Len(t, stub.searches, 2)
 	require.Equal(t, stub.searches[0], stub.searches[1])
-	require.Equal(t, "2026-03-28T23:00:00Z", stub.searches[0].From.UTC().Format(time.RFC3339))
-	require.Equal(t, "2026-03-29T22:00:00Z", stub.searches[0].To.UTC().Format(time.RFC3339))
+	require.Equal(t, "2026-03-28T23:00:00.123Z", stub.searches[0].From.UTC().Format(time.RFC3339Nano))
+	require.Equal(t, "2026-03-29T22:00:00.456Z", stub.searches[0].To.UTC().Format(time.RFC3339Nano))
 	require.Equal(t, params.Get("text"), stub.searches[0].Text)
 
 	params.Set("to", params.Get("from"))

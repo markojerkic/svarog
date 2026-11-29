@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/markojerkic/svarog/internal/lib/unixtime"
 	"github.com/markojerkic/svarog/internal/server/logstore"
 )
 
@@ -48,7 +47,8 @@ func (r *LogRange) Query() url.Values {
 	if r == nil {
 		return query
 	}
-	query.Set("from", unixtime.Format(r.From))
-	query.Set("to", unixtime.Format(r.To))
+	query.Set("unit", "ms")
+	query.Set("from", strconv.FormatInt(r.From.UnixMilli(), 10))
+	query.Set("to", strconv.FormatInt(r.To.UnixMilli(), 10))
 	return query
 }

@@ -15,7 +15,7 @@ import "github.com/markojerkic/svarog/internal/server/ui/components/popover"
 
 type ArchiveSearchProps struct {
 	ProjectID, ClientID string
-	FromUnix, ToUnix    string
+	FromMillis, ToMillis    string
 	Text                string
 	Instance            *string
 	Query               logsearch.Query
@@ -26,9 +26,10 @@ type ArchiveSearchProps struct {
 
 func (p ArchiveSearchProps) searchURL(cursor string) string {
 	params := url.Values{"text": {p.Text}}
-	if p.FromUnix != "" {
-		params.Set("from", p.FromUnix)
-		params.Set("to", p.ToUnix)
+	if p.FromMillis != "" {
+		params.Set("unit", "ms")
+		params.Set("from", p.FromMillis)
+		params.Set("to", p.ToMillis)
 	}
 	if p.Instance != nil {
 		params.Set("instance", *p.Instance)
@@ -64,8 +65,9 @@ templ ArchiveSearch(p ArchiveSearchProps) {
 				class="log-filters group"
 				aria-label={ i18n.T(ctx, "logs.filters") }
 			>
-				<input type="hidden" name="from" value={ p.FromUnix }/>
-				<input type="hidden" name="to" value={ p.ToUnix }/>
+				<input type="hidden" name="unit" value="ms" disabled?={ p.FromMillis == "" }/>
+				<input type="hidden" name="from" value={ p.FromMillis }/>
+				<input type="hidden" name="to" value={ p.ToMillis }/>
 				@logFilterToggle(p.filterLabels(ctx))
 				<div id="log-filter-fields">
 					@archiveQueryControl(p, false)
@@ -104,7 +106,7 @@ templ ArchiveSearch(p ArchiveSearchProps) {
 			<p id="archive-search-range-hint" hidden class="px-4 pb-3 text-sm text-muted-foreground sm:px-5" role="status">{ i18n.T(ctx, "archives.range_required") }</p>
 		}
 		@archives.SettingsSheet()
-		@archiveHitMenu()
+		@archiveHitMenu(templ.Attributes{"data-search-url": p.searchURL("")})
 	}
 }
 
@@ -116,8 +118,8 @@ templ archiveClearRange(p ArchiveSearchProps, update bool) {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		if p.FromUnix != "" {
-			{{ p.FromUnix, p.ToUnix = "", "" }}
+		if p.FromMillis != "" {
+			{{ p.FromMillis, p.ToMillis = "", "" }}
 			@clearLogFilter(p.searchURL(""), i18n.T(ctx, "logs.clear_range"))
 		}
 	</span>
@@ -131,11 +133,11 @@ templ archiveRangePicker(id, formID, label string) {
 			<div class="mt-2 flex flex-wrap gap-2">
 				<label>
 					{ i18n.T(ctx, "logs.time_from") }
-					@input.Input(input.Props{Type: "time", ID: id + "-from-time", Form: formID, Attributes: templ.Attributes{"step": "1"}})
+					@input.Input(input.Props{Type: "time", ID: id + "-from-time", Form: formID, Attributes: templ.Attributes{"step": "0.001"}})
 				</label>
 				<label>
 					{ i18n.T(ctx, "logs.time_to") }
-					@input.Input(input.Props{Type: "time", ID: id + "-to-time", Form: formID, Attributes: templ.Attributes{"step": "1"}})
+					@input.Input(input.Props{Type: "time", ID: id + "-to-time", Form: formID, Attributes: templ.Attributes{"step": "0.001"}})
 				</label>
 			</div>
 		</details>
@@ -151,8 +153,8 @@ func (p ArchiveSearchProps) filterLabels(ctx context.Context) []templ.Component 
 	if p.Text != "" {
 		labels = append(labels, filterText(p.Text))
 	}
-	if p.FromUnix != "" {
-		labels = append(labels, localRangeLabel(p.FromUnix, p.ToUnix))
+	if p.FromMillis != "" {
+		labels = append(labels, localRangeLabel(p.FromMillis, p.ToMillis))
 	}
 	if p.Instance != nil {
 		labels = append(labels, filterText(logInstanceLabel(ctx, *p.Instance)))
@@ -223,7 +225,7 @@ templ archiveInstanceControl(p ArchiveSearchProps, update bool) {
 						}
 					</div>
 					<p data-archive-no-instances hidden role="status" class="text-xs text-muted-foreground">{ i18n.T(ctx, "logs.no_instances_found") }</p>
-				} else if p.FromUnix == "" {
+				} else if p.FromMillis == "" {
 					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "archives.range_required") }</p>
 				} else {
 					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "logs.no_instances_found") }</p>
@@ -239,6 +241,7 @@ templ archiveInstanceControl(p ArchiveSearchProps, update bool) {
 }
 
 templ ArchiveSearchResponse(p ArchiveSearchProps) {
+	@archiveHitMenu(templ.Attributes{"data-search-url": p.searchURL(""), "hx-swap-oob": "outerHTML"})
 	@archiveQueryControl(p, true)
 	@archiveClearRange(p, true)
 	@archiveInstanceControl(p, true)

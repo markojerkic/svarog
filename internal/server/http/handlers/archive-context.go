@@ -75,7 +75,10 @@ func (a *ArchiveRouter) archiveHitContext(c *echo.Context) error {
 		return c.Blob(http.StatusOK, "text/plain; charset=utf-8", text.Bytes())
 	}
 	back := url.Values{}
-	for _, name := range []string{"from", "to", "text", "instance"} {
+	if bounds, err := parseUnixRange(params.Get("from"), params.Get("to"), params.Get("unit")); err == nil {
+		back = bounds.Query()
+	}
+	for _, name := range []string{"text", "instance"} {
 		if params.Has(name) {
 			back.Set(name, params.Get(name))
 		}

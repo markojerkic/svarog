@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -58,24 +57,22 @@ func (a *ArchiveRouter) searchArchives(c *echo.Context) error {
 		}
 		return utils.Render(c, status, pages.ArchiveSearch(p))
 	}
-	if !more && !params.Has("from") && !params.Has("to") {
+	if !more && !params.Has("from") && !params.Has("to") && !params.Has("unit") {
 		return render(http.StatusOK)
 	}
 	if params.Get("from") == "" || params.Get("to") == "" {
 		p.ErrorKey = "archives.range_required"
 		return render(http.StatusBadRequest)
 	}
-	from, fromErr := strconv.ParseInt(params.Get("from"), 10, 64)
-	to, toErr := strconv.ParseInt(params.Get("to"), 10, 64)
-	// The calendar accepts four-digit years. This also rejects millisecond timestamps.
-	limit := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
-	if fromErr != nil || toErr != nil || from >= to || from < (time.Time{}).Unix() || to >= limit {
+	bounds, err := parseUnixRange(params.Get("from"), params.Get("to"), params.Get("unit"))
+	if err != nil {
 		p.ErrorKey = "logs.invalid_range"
 		return render(http.StatusBadRequest)
 	}
-	p.FromUnix, p.ToUnix = strconv.FormatInt(from, 10), strconv.FormatInt(to, 10)
+	p.FromMillis = strconv.FormatInt(bounds.From.UnixMilli(), 10)
+	p.ToMillis = strconv.FormatInt(bounds.To.UnixMilli(), 10)
 	query := archive.SearchQuery{
-		From: time.Unix(from, 0).UTC(), To: time.Unix(to, 0).UTC(),
+		From: bounds.From, To: bounds.To,
 		Text: p.Text, Instance: p.Instance, OlderCursor: params.Get("older_cursor"), IncludeInstances: !more,
 	}
 	if more && (query.OlderCursor == "" || len(params["older_cursor"]) != 1) {

@@ -58,8 +58,8 @@ templ ArchiveContext(p ArchiveContextProps) {
 		</section>
 		@archiveHitMenu(templ.Attributes{
 			"data-search-url":    back,
-			"data-archive-start": strconv.FormatInt(p.Window.Archive.FromAt.Unix(), 10),
-			"data-archive-end":   strconv.FormatInt(p.Window.Archive.ToAt.Unix()+1, 10),
+			"data-archive-start": strconv.FormatInt(p.Window.Archive.FromAt.UnixMilli(), 10),
+			"data-archive-end":   strconv.FormatInt(p.Window.Archive.ToAt.UnixMilli()+1, 10),
 		})
 	}
 }

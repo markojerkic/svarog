@@ -417,14 +417,15 @@ templ logRangePicker(props LogsPageProps, inSearch bool) {
 			if !inSearch {
 				@QueryFilterFields(props)
 			}
+			<input type="hidden" name="unit" value="ms"/>
 			<input type="hidden" name="from" value={ timeQuery.Get("from") }/>
 			<input type="hidden" name="to" value={ timeQuery.Get("to") }/>
 			@logRangePresets()
 			<details class="text-sm">
 				<summary class="cursor-pointer">{ i18n.T(ctx, "logs.precise_range") }</summary>
 				<div class="mt-2 flex flex-col gap-2">
-					<label>{ i18n.T(ctx, "logs.time_from") } <input type="datetime-local" step="1" data-log-time-from class="block w-full rounded-md border p-1"/></label>
-					<label>{ i18n.T(ctx, "logs.time_to") } <input type="datetime-local" step="1" data-log-time-to class="block w-full rounded-md border p-1"/></label>
+					<label>{ i18n.T(ctx, "logs.time_from") } <input type="datetime-local" step="0.001" data-log-time-from class="block w-full rounded-md border p-1"/></label>
+					<label>{ i18n.T(ctx, "logs.time_to") } <input type="datetime-local" step="0.001" data-log-time-to class="block w-full rounded-md border p-1"/></label>
 					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Class: "self-end"}) {
 						{ i18n.T(ctx, "logs.apply_range") }
 					}
@@ -440,6 +441,7 @@ templ logRangePicker(props LogsPageProps, inSearch bool) {
 			if !inSearch {
 				@QueryFilterFields(props)
 			}
+			<input type="hidden" name="unit" value="ms"/>
 			<input type="hidden" name="from" value={ timeQuery.Get("from") }/>
 			<input type="hidden" name="to" value={ timeQuery.Get("to") }/>
 			@logRangeCalendar(id + "-calendar")

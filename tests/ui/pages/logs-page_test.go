@@ -63,14 +63,14 @@ func TestLogColumns(t *testing.T) {
 func TestLogSearchForm(t *testing.T) {
 	var output bytes.Buffer
 	instances := []string{"api-1", "api-2"}
-	if err := logs.SearchDialog("/logs/project/client", "error & timeout", &instances, url.Values{"from": {"100"}, "to": {"200"}}).Render(context.Background(), &output); err != nil {
+	if err := logs.SearchDialog("/logs/project/client", "error & timeout", &instances, url.Values{"from": {"100"}, "to": {"200"}, "unit": {"ms"}}).Render(context.Background(), &output); err != nil {
 		t.Fatalf("Search form must render successfully: %v", err)
 	}
 	for _, fragment := range []string{
 		`method="get"`, `action="/logs/project/client"`, `hx-target="body"`, `hx-push-url="true"`,
 		`name="search"`, `value="error &amp; timeout"`, `type="submit"`, `aria-label="Run search"`,
 		`name="instance" value="api-1"`, `name="instance" value="api-2"`,
-		`name="from" value="100"`, `name="to" value="200"`,
+		`name="from" value="100"`, `name="to" value="200"`, `name="unit" value="ms"`,
 	} {
 		if !strings.Contains(output.String(), fragment) {
 			t.Errorf("Search form must contain %s", fragment)
@@ -233,7 +233,7 @@ func TestRemoveOneInstancePreservesOtherFilters(t *testing.T) {
 	instances := []string{"api & backup", "", "worker"}
 	props := pages.LogsPageProps{
 		ProjectId: "project", ClientId: "client", Instances: &instances, Search: "payment timeout",
-		Range: &pages.LogRange{TimeRange: logstore.TimeRange{From: time.Unix(100, 0), To: time.Unix(200, 0)}},
+		Range: &pages.LogRange{TimeRange: logstore.TimeRange{From: time.UnixMilli(100), To: time.UnixMilli(200)}},
 	}
 	var output bytes.Buffer
 	if err := pages.InstanceFilter(props).Render(context.Background(), &output); err != nil {
@@ -251,7 +251,7 @@ func TestRemoveOneInstancePreservesOtherFilters(t *testing.T) {
 		}
 		query := target.Query()
 		if !slices.Equal(query["instance"], want[index]) || query.Get("search") != props.Search ||
-			query.Get("from") != "100" || query.Get("to") != "200" || query.Has("offset") {
+			query.Get("from") != "100" || query.Get("to") != "200" || query.Get("unit") != "ms" || query.Has("offset") {
 			t.Errorf("Unexpected filters for link %d: %v", index, query)
 		}
 	}
@@ -262,7 +262,7 @@ func TestLogInstanceFilters(t *testing.T) {
 	props := pages.LogsPageProps{
 		ProjectId: "project", ClientId: "client", Search: "error & timeout",
 		Instances: &[]string{instance, ""}, InstanceOptions: logstore.InstanceOptions{Names: []string{instance, "api-02"}},
-		Range: &pages.LogRange{TimeRange: logstore.TimeRange{From: time.Unix(100, 0), To: time.Unix(200, 0)}},
+		Range: &pages.LogRange{TimeRange: logstore.TimeRange{From: time.UnixMilli(100), To: time.UnixMilli(200)}},
 	}
 	var output bytes.Buffer
 	if err := pages.LogInstanceFilters(props).Render(context.Background(), &output); err != nil {
@@ -273,7 +273,7 @@ func TestLogInstanceFilters(t *testing.T) {
 		`name="search" value="error &amp; timeout"`,
 		`name="instance" value="api 01 &amp; backup" checked`, `type="checkbox" name="instance" value="api-02"`,
 		`type="hidden" name="instance" value=""`, `Unnamed instance`,
-		`name="from" value="100"`, `name="to" value="200"`,
+		`name="from" value="100"`, `name="to" value="200"`, `name="unit" value="ms"`,
 		`Apply filters`, `Clear filters`,
 	} {
 		if !strings.Contains(output.String(), fragment) {
@@ -287,7 +287,7 @@ func TestLogRangeFilterProvidesLocalDisplayBounds(t *testing.T) {
 	props := pages.LogsPageProps{
 		ProjectId: "project",
 		ClientId:  "client",
-		Range:     &pages.LogRange{TimeRange: logstore.TimeRange{From: time.Unix(100, 0), To: time.Unix(200, 0)}},
+		Range:     &pages.LogRange{TimeRange: logstore.TimeRange{From: time.UnixMilli(100), To: time.UnixMilli(200)}},
 	}
 	var output bytes.Buffer
 	if err := pages.LogRangeFilter(props).Render(context.Background(), &output); err != nil {

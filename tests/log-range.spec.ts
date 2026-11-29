@@ -14,8 +14,8 @@ for (const [zone, expected] of [
     test.use({ timezoneId: zone });
 
     test("renders the same shared range in the viewer's local time", async ({ page }) => {
-      const from = Date.parse("2026-11-28T06:55:00Z") / 1000;
-      const to = from + 86400;
+      const from = Date.parse("2026-11-28T06:55:00Z");
+      const to = from + 86_400_000;
       await page.setContent(
         `<html lang="en-GB"><span data-range-from="${from}" data-range-to="${to}"></span></html>`,
       );
@@ -28,10 +28,19 @@ for (const [zone, expected] of [
 test.describe("Zagreb clock changes", () => {
   test.use({ timezoneId: "Europe/Zagreb" });
 
+  test("shows both millisecond boundaries for a range inside one second", async ({ page }) => {
+    const start = Date.parse("2026-11-28T06:55:00.123Z");
+    await page.setContent(
+      `<html lang="en-GB"><span data-range-from="${start}" data-range-to="${start + 333}"></span></html>`,
+    );
+    await loadRangeScripts(page);
+    await expect(page.locator("span")).toHaveText(/07:55:00\.123.*\.456/);
+  });
+
   test("the last 24 hours covers 86400 seconds across the autumn clock change", async ({
     page,
   }) => {
-    const now = new Date("2026-10-25T12:00:00Z");
+    const now = new Date("2026-10-25T12:00:00.789Z");
     await page.clock.setFixedTime(now);
     await page.setContent(`<form id="log-time-range-form">
       <input type="hidden" name="from"><input type="hidden" name="to">
@@ -42,8 +51,8 @@ test.describe("Zagreb clock changes", () => {
       .locator("form")
       .evaluate((form) => form.addEventListener("submit", (e) => e.preventDefault()));
     await page.getByRole("button").click();
-    await expect(page.locator("[name=from]")).toHaveValue(String(now.getTime() / 1000 - 86400));
-    await expect(page.locator("[name=to]")).toHaveValue(String(now.getTime() / 1000));
+    await expect(page.locator("[name=from]")).toHaveValue(String(now.getTime() - 86_400_000));
+    await expect(page.locator("[name=to]")).toHaveValue(String(now.getTime()));
   });
 
   for (const [day, startUTC, endUTC] of [
@@ -65,21 +74,21 @@ test.describe("Zagreb clock changes", () => {
           }),
         );
       }, day);
-      await expect(page.locator("[name=from]")).toHaveValue(String(Date.parse(startUTC) / 1000));
-      await expect(page.locator("[name=to]")).toHaveValue(String(Date.parse(endUTC) / 1000));
+      await expect(page.locator("[name=from]")).toHaveValue(String(Date.parse(startUTC)));
+      await expect(page.locator("[name=to]")).toHaveValue(String(Date.parse(endUTC)));
     });
   }
 
   test("submitting an unchanged repeated hour preserves its instant and fractional seconds", async ({
     page,
   }) => {
-    const from = String(Date.parse("2026-10-25T01:15:00Z") / 1000) + ".999999999";
-    const to = String(Date.parse("2026-10-25T01:20:00Z") / 1000);
+    const from = String(Date.parse("2026-10-25T01:15:00.999Z"));
+    const to = String(Date.parse("2026-10-25T01:20:00Z"));
     await page.setContent(`<form id="log-time-range-form">
       <input type="hidden" name="from" value="${from}"><input type="hidden" name="to" value="${to}">
       <details open>
-        <input type="datetime-local" step="1" data-log-time-from value="2026-10-25T02:15:00">
-        <input type="datetime-local" step="1" data-log-time-to value="2026-10-25T02:20:00">
+        <input type="datetime-local" step="0.001" data-log-time-from value="2026-10-25T02:15:00.999">
+        <input type="datetime-local" step="0.001" data-log-time-to value="2026-10-25T02:20:00">
         <button type="submit">Apply</button>
       </details>
     </form>`);

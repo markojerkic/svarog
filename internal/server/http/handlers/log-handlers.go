@@ -15,7 +15,6 @@ import (
 
 	"github.com/markojerkic/svarog/internal/lib/logsearch"
 	"github.com/markojerkic/svarog/internal/lib/projects"
-	"github.com/markojerkic/svarog/internal/lib/unixtime"
 	"github.com/markojerkic/svarog/internal/server/http/htmx"
 	"github.com/markojerkic/svarog/internal/server/http/middleware"
 	"github.com/markojerkic/svarog/internal/server/i18n"
@@ -57,6 +56,7 @@ type LogsByClientBinding struct {
 	Search               string    `query:"search"`
 	From                 string    `query:"from"`
 	To                   string    `query:"to"`
+	Unit                 string    `query:"unit"`
 	Offset               *int      `query:"offset"`
 	FromAt               string    `query:"fromAt"`
 	ToAt                 string    `query:"toAt"`
@@ -106,18 +106,18 @@ func (params LogsByClientBinding) pageQuery(cursor *logstore.Cursor, search *log
 
 func (params LogsByClientBinding) logRange() (*pages.LogRange, error) {
 	if params.FromAt != "" || params.ToAt != "" {
-		if params.From != "" || params.To != "" || params.Offset != nil {
+		if params.From != "" || params.To != "" || params.Unit != "" || params.Offset != nil {
 			return nil, fmt.Errorf("cannot combine date and time ranges")
 		}
 		parsed, err := ParseLogTimeRange(params.FromAt, params.ToAt)
 		return &parsed, err
 	}
-	if params.From == "" && params.To == "" {
+	if params.From == "" && params.To == "" && params.Unit == "" {
 		return nil, nil
 	}
 	// Older calendar links use inclusive ISO dates and one fixed offset.
 	first := cmp.Or(params.From, params.To)
-	if _, err := time.Parse(time.DateOnly, first); err == nil {
+	if _, err := time.Parse(time.DateOnly, first); err == nil && params.Unit == "" {
 		offset := 0
 		if params.Offset != nil {
 			offset = *params.Offset
@@ -125,22 +125,67 @@ func (params LogsByClientBinding) logRange() (*pages.LogRange, error) {
 		parsed, err := ParseLogRange(first, cmp.Or(params.To, first), offset)
 		return &parsed, err
 	}
-	from, fromErr := unixtime.Parse(params.From)
-	to, toErr := unixtime.Parse(params.To)
-	if params.Offset != nil || fromErr != nil || toErr != nil || !from.Before(to) {
-		return nil, fmt.Errorf("invalid Unix time range")
+	if params.Offset != nil {
+		return nil, fmt.Errorf("cannot combine Unix timestamps with a timezone offset")
 	}
-	return &pages.LogRange{TimeRange: logstore.TimeRange{From: from, To: to}}, nil
+	parsed, err := parseUnixRange(params.From, params.To, params.Unit)
+	return &parsed, err
+}
+
+func parseUnixRange(from, to, unit string) (pages.LogRange, error) {
+	start, startErr := parseUnixTime(from, unit)
+	end, endErr := parseUnixTime(to, unit)
+	if startErr != nil || endErr != nil || start.Year() < 1 || end.Year() > 9999 {
+		return pages.LogRange{}, fmt.Errorf("invalid Unix time range")
+	}
+	return millisecondRange(start, end)
+}
+
+func parseUnixTime(value, unit string) (time.Time, error) {
+	if unit == "ms" {
+		ms, err := strconv.ParseInt(value, 10, 64)
+		return time.UnixMilli(ms).UTC(), err
+	}
+	if unit != "" {
+		return time.Time{}, fmt.Errorf("unknown time range unit %q", unit)
+	}
+	// Unmarked links used Unix seconds with an optional nanosecond fraction.
+	whole, fraction, decimal := strings.Cut(value, ".")
+	sec, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil || !decimal {
+		return time.Unix(sec, 0).UTC(), err
+	}
+	if len(fraction) == 0 || len(fraction) > 9 {
+		return time.Time{}, fmt.Errorf("invalid fractional seconds")
+	}
+	ns, err := strconv.ParseUint((fraction + "000000000")[:9], 10, 32)
+	nanos := int64(ns)
+	if strings.HasPrefix(whole, "-") {
+		nanos = -nanos
+	}
+	return time.Unix(sec, nanos).UTC(), err
+}
+
+func millisecondRange(from, to time.Time) (pages.LogRange, error) {
+	if !from.Before(to) {
+		return pages.LogRange{}, fmt.Errorf("invalid log time range")
+	}
+	from, to = from.Truncate(time.Millisecond), to.Truncate(time.Millisecond)
+	// A valid legacy interval shorter than one millisecond must still open.
+	if from.Equal(to) {
+		to = from.Add(time.Millisecond)
+	}
+	return pages.LogRange{TimeRange: logstore.TimeRange{From: from, To: to}}, nil
 }
 
 // ParseLogTimeRange accepts an absolute, half-open interval.
 func ParseLogTimeRange(fromAt, toAt string) (pages.LogRange, error) {
 	from, fromErr := time.Parse(time.RFC3339Nano, fromAt)
 	to, toErr := time.Parse(time.RFC3339Nano, toAt)
-	if fromErr != nil || toErr != nil || !from.Before(to) {
+	if fromErr != nil || toErr != nil {
 		return pages.LogRange{}, fmt.Errorf("invalid log time range")
 	}
-	return pages.LogRange{TimeRange: logstore.TimeRange{From: from, To: to}}, nil
+	return millisecondRange(from, to)
 }
 
 // ParseLogRange turns inclusive local calendar dates into a half-open UTC

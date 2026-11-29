@@ -2,19 +2,20 @@ function isoDate(date) {
   return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function unixSeconds(date) {
-  return String(Math.floor(date.getTime() / 1000));
+function unixMillis(date) {
+  return String(date.getTime());
 }
 
-function fromUnix(seconds) {
-  // Truncate before converting to Number so a nanosecond boundary can't round into the next second.
-  const [whole, fraction = ""] = seconds.split(".");
-  const millis = Number(whole + fraction.padEnd(3, "0").slice(0, 3));
-  return new Date(whole.startsWith("-") && Number(fraction.slice(3)) > 0 ? millis - 1 : millis);
+function fromMillis(value) {
+  return new Date(Number(value));
 }
 
 function formRange(form) {
-  return new URLSearchParams({ from: form.elements.from.value, to: form.elements.to.value });
+  return new URLSearchParams({
+    from: form.elements.from.value,
+    to: form.elements.to.value,
+    unit: "ms",
+  });
 }
 
 function rangeLabel(from, to) {
@@ -25,18 +26,22 @@ function rangeLabel(from, to) {
     date.getMilliseconds() === 0;
   const wholeDays = to > from && midnight(from) && midnight(to);
   const locale = document.documentElement.lang || undefined;
-  if (!wholeDays && from.getTimezoneOffset() !== to.getTimezoneOffset()) {
-    // During a repeated hour the end can appear earlier on the local clock.
-    const withOffset = new Intl.DateTimeFormat(locale, {
+  const subsecond = to - from < 1000;
+  const changesOffset = from.getTimezoneOffset() !== to.getTimezoneOffset();
+  if (!wholeDays && (subsecond || changesOffset)) {
+    const exact = new Intl.DateTimeFormat(locale, {
       year: "numeric",
       month: "short",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
       second: "2-digit",
-      timeZoneName: "shortOffset",
+      fractionalSecondDigits: subsecond ? 3 : undefined,
+      timeZoneName: changesOffset ? "shortOffset" : undefined,
     });
-    return withOffset.format(from) + " – " + withOffset.format(to);
+    // During a repeated hour the end can appear earlier on the local clock.
+    if (changesOffset) return exact.format(from) + " – " + exact.format(to);
+    return exact.formatRange(from, to);
   }
   const format = new Intl.DateTimeFormat(
     locale,
@@ -48,16 +53,16 @@ function rangeLabel(from, to) {
 window.templ.lifecycle.register("[data-range-from][data-range-to]", {
   init(label) {
     label.textContent = rangeLabel(
-      fromUnix(label.dataset.rangeFrom),
-      fromUnix(label.dataset.rangeTo),
+      fromMillis(label.dataset.rangeFrom),
+      fromMillis(label.dataset.rangeTo),
     );
   },
 });
 
 // Calendar days are inclusive. Resolve each local midnight independently on DST changes.
 function setLogDays(form, from, to) {
-  form.elements.from.value = from ? unixSeconds(new Date(isoDate(from) + "T00:00")) : "";
-  form.elements.to.value = from ? unixSeconds(new Date(isoDate(to || from) + "T24:00")) : "";
+  form.elements.from.value = from ? unixMillis(new Date(isoDate(from) + "T00:00")) : "";
+  form.elements.to.value = from ? unixMillis(new Date(isoDate(to || from) + "T24:00")) : "";
   form.querySelector("[type=submit]").disabled = !from;
 }
 
@@ -100,8 +105,8 @@ function setArchiveDays(form, from, to, label) {
 window.templ.lifecycle.register("#archive-search-form", {
   init(form) {
     if (!form.elements.from.value || !form.elements.to.value) return;
-    const from = fromUnix(form.elements.from.value);
-    const to = fromUnix(form.elements.to.value);
+    const from = fromMillis(form.elements.from.value);
+    const to = fromMillis(form.elements.to.value);
     restoreArchiveRange(form, from, to);
   },
 });
@@ -116,7 +121,7 @@ function restoreArchiveRange(form, from, to) {
   toInput.closest("details").open = Boolean(fromInput.value || toInput.value);
   const label = from && to ? rangeLabel(from, to) : "";
   // The calendar includes the last day; the URL excludes its end instant.
-  if (to && !toInput.value) to.setTime(to.getTime() - 1000);
+  if (to && !toInput.value) to.setTime(to.getTime() - 1);
   from?.setHours(0, 0, 0, 0);
   to?.setHours(0, 0, 0, 0);
   setArchiveDays(form, from, to, label);
@@ -172,7 +177,7 @@ function searchBounds(range) {
   if (range.has("preset")) return presetRange(range.get("preset"));
   const from = range.get("from");
   const to = range.get("to");
-  return from && to ? [fromUnix(from), fromUnix(to)] : null;
+  return from && to ? [fromMillis(from), fromMillis(to)] : null;
 }
 
 function populateLogRangePicker(popup, range) {
@@ -187,8 +192,8 @@ function populateLogRangePicker(popup, range) {
   window.templ.calendar.setMonth(calendar, first || new Date());
   window.templ.calendar.setSelected(calendar, first ? { from: first, to: last } : undefined);
   const times = popup.querySelector("[data-log-time-from]").form;
-  times.elements.from.value = range.get("from") || (from ? unixSeconds(from) : "");
-  times.elements.to.value = range.get("to") || (to ? unixSeconds(to) : "");
+  times.elements.from.value = range.get("from") || (from ? unixMillis(from) : "");
+  times.elements.to.value = range.get("to") || (to ? unixMillis(to) : "");
   times.querySelector("[data-log-time-from]").value = from ? localDateTime(from) : "";
   times.querySelector("[data-log-time-to]").value = to ? localDateTime(to) : "";
 }
@@ -202,8 +207,9 @@ function applySearchRange(form) {
   }
   if (range.has("preset")) {
     range.delete("preset");
-    range.set("from", unixSeconds(bounds[0]));
-    range.set("to", unixSeconds(bounds[1]));
+    range.set("unit", "ms");
+    range.set("from", unixMillis(bounds[0]));
+    range.set("to", unixMillis(bounds[1]));
   }
   const fields = form.querySelector("#log-search-bounds");
   fields.replaceChildren();
@@ -217,20 +223,20 @@ function applySearchRange(form) {
 }
 
 function setArchiveRange(form, from, to) {
-  form.elements.from.value = from ? unixSeconds(from) : "";
-  form.elements.to.value = to ? unixSeconds(to) : "";
+  form.elements.from.value = from ? unixMillis(from) : "";
+  form.elements.to.value = to ? unixMillis(to) : "";
   restoreArchiveRange(form, from, to);
 }
 
-function localUnixSeconds(value, previous, explicitClock = true) {
+function localUnixMillis(value, previous, explicitClock = true) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   const wallTime = localDateTime(date);
   // A wall-clock time skipped by a spring DST change is not a selectable instant.
-  if (explicitClock && wallTime !== value && wallTime !== value + ":00") return "";
+  if (explicitClock && wallTime.slice(0, 16) !== value.slice(0, 16)) return "";
   // Preserve the original instant for an unchanged field, including a repeated local hour.
-  if (previous && localDateTime(fromUnix(previous)) === wallTime) return previous;
-  return unixSeconds(date);
+  if (previous && localDateTime(fromMillis(previous)) === wallTime) return previous;
+  return unixMillis(date);
 }
 
 document.addEventListener(
@@ -252,7 +258,9 @@ document.addEventListener(
 
 function localDateTime(date) {
   const parts = [date.getHours(), date.getMinutes(), date.getSeconds()];
-  return `${isoDate(date)}T${parts.map((part) => String(part).padStart(2, "0")).join(":")}`;
+  const millis = date.getMilliseconds();
+  const fraction = millis ? "." + String(millis).padStart(3, "0") : "";
+  return `${isoDate(date)}T${parts.map((part) => String(part).padStart(2, "0")).join(":")}${fraction}`;
 }
 
 document.addEventListener("click", (event) => {
@@ -379,6 +387,7 @@ document.addEventListener(
       if (!form.dataset.fromDay) {
         // Editing another filter on the waiting screen keeps the archive idle.
         if (!draft && !form.elements.from.value && !form.elements.to.value) {
+          form.elements.unit.disabled = true;
           form.elements.from.disabled = form.elements.to.disabled = true;
           return;
         }
@@ -398,12 +407,12 @@ document.addEventListener(
       }
       const fromInput = form.elements[form.dataset.archiveRange + "-from-time"];
       const toInput = form.elements[form.dataset.archiveRange + "-to-time"];
-      const from = localUnixSeconds(
+      const from = localUnixMillis(
         form.dataset.fromDay + "T" + (fromInput.value || "00:00"),
         form.elements.from.value,
         Boolean(fromInput.value),
       );
-      const to = localUnixSeconds(
+      const to = localUnixMillis(
         form.dataset.toDay + "T" + (toInput.value || "24:00"),
         form.elements.to.value,
         Boolean(toInput.value),
@@ -422,11 +431,13 @@ document.addEventListener(
       form.elements.to.value = to;
       form.elements.from.disabled = form.elements.to.disabled = false;
       if (draft) stageSearchRange(formRange(form));
-      else
+      else {
+        form.elements.unit.disabled = false;
         document.querySelector("#archive-range-trigger span").textContent = rangeLabel(
-          fromUnix(from),
-          fromUnix(to),
+          fromMillis(from),
+          fromMillis(to),
         );
+      }
       return;
     }
     if (!form.matches("#log-time-range-form, #log-search-time-range-form")) return;
@@ -434,16 +445,15 @@ document.addEventListener(
     const toInput = form.querySelector("[data-log-time-to]");
     let from, to;
     if (preset) {
-      [from, to] = presetRange(preset).map(unixSeconds);
+      [from, to] = presetRange(preset).map(unixMillis);
     } else {
-      from = localUnixSeconds(
+      from = localUnixMillis(
         form.querySelector("[data-log-time-from]").value,
         form.elements.from.value,
       );
-      to = localUnixSeconds(toInput.value, form.elements.to.value);
+      to = localUnixMillis(toInput.value, form.elements.to.value);
     }
-    const unchanged = from === form.elements.from.value && to === form.elements.to.value;
-    if (!from || !to || (!unchanged && !(Number(from) < Number(to)))) {
+    if (!from || !to || !(Number(from) < Number(to))) {
       event.preventDefault();
       toInput.closest("details").open = true;
       toInput.setCustomValidity(window.svarogI18n("logs.invalid_range", "Invalid time range"));

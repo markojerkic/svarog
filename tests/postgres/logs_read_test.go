@@ -190,7 +190,7 @@ func TestReadLogs(t *testing.T) {
 		props := pages.LogsPageProps{ProjectId: project.ID.String(), ClientId: apiID.String(), Range: &pages.LogRange{
 			TimeRange: inside,
 		}}
-		require.Contains(t, props.ToPath(nil, nil, "", ""), "from="+strconv.FormatInt(start.Unix(), 10), "pagination must keep the selected range")
+		require.Contains(t, props.ToPath(nil, nil, "", ""), "from="+strconv.FormatInt(start.UnixMilli(), 10), "pagination must keep the selected range")
 
 		outside := logstore.TimeRange{From: inside.To, To: inside.To.AddDate(0, 0, 1)}
 		empty := mustPage(t, ctx, logs, logstore.PageQuery{Scope: scope, Limit: 10, Range: &outside})

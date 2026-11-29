@@ -353,14 +353,17 @@ func TestLogSearchKeepsPreciseRange(t *testing.T) {
 		loggedInGroup(e, &auth.LoggedInUser{ID: "user", Role: auth.USER}))
 	path := "/logs/" + projectID + "/" + clientID
 	for _, tc := range []struct {
-		query, from, to string
-		start, end      time.Time
+		query        string
+		fromMs, toMs int64
 	}{
-		{"from=1793528100&to=1793528160", "1793528100", "1793528160", time.Unix(1793528100, 0), time.Unix(1793528160, 0)},
-		{"fromAt=2026-11-01T10:15:00.123456789Z&toAt=2026-11-01T10:16:00Z", "1793528100.123456789", "1793528160", time.Unix(1793528100, 123456789), time.Unix(1793528160, 0)},
-		{"from=1793528100.123456789&to=1793528160", "1793528100.123456789", "1793528160", time.Unix(1793528100, 123456789), time.Unix(1793528160, 0)},
-		{"from=2026-11-01&to=2026-11-02&offset=-60", "1793487600", "1793660400", time.Unix(1793487600, 0), time.Unix(1793660400, 0)},
-		{"from=-0.25&to=0", "-0.25", "0", time.Unix(-1, 750000000), time.Unix(0, 0)},
+		{"from=1793528100123&to=1793528160456&unit=ms", 1793528100123, 1793528160456},
+		{"from=100&to=200&unit=ms", 100, 200},
+		{"from=100&to=200", 100000, 200000},
+		{"fromAt=2026-11-01T10:15:00.123456789Z&toAt=2026-11-01T10:16:00Z", 1793528100123, 1793528160000},
+		{"from=1793528100.123456789&to=1793528160", 1793528100123, 1793528160000},
+		{"from=1793528100.999999998&to=1793528100.999999999", 1793528100999, 1793528101000},
+		{"from=2026-11-01&to=2026-11-02&offset=-60", 1793487600000, 1793660400000},
+		{"from=-0.25001&to=0", -251, 0},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -368,11 +371,11 @@ func TestLogSearchKeepsPreciseRange(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 			require.Equal(t, []string{"error"}, logs.request.Search.Terms)
 			require.Equal(t, []string{"api-1", "api-2"}, logs.request.Instances)
-			require.Equal(t, tc.start.UTC(), logs.request.Range.From.UTC())
-			require.Equal(t, tc.end.UTC(), logs.request.Range.To.UTC())
-			require.Contains(t, rec.Body.String(), `name="from" value="`+tc.from+`"`)
-			require.Contains(t, rec.Body.String(), `name="to" value="`+tc.to+`"`)
-			require.Contains(t, rec.Body.String(), `data-range="from=`+tc.from+`&amp;to=`+tc.to+`"`)
+			require.Equal(t, time.UnixMilli(tc.fromMs).UTC(), logs.request.Range.From.UTC())
+			require.Equal(t, time.UnixMilli(tc.toMs).UTC(), logs.request.Range.To.UTC())
+			require.Contains(t, rec.Body.String(), fmt.Sprintf(`name="from" value="%d"`, tc.fromMs))
+			require.Contains(t, rec.Body.String(), fmt.Sprintf(`name="to" value="%d"`, tc.toMs))
+			require.Contains(t, rec.Body.String(), fmt.Sprintf(`data-range="from=%d&amp;to=%d&amp;unit=ms"`, tc.fromMs, tc.toMs))
 			require.NotContains(t, rec.Body.String(), `name="fromAt"`)
 		})
 	}
@@ -383,7 +386,8 @@ func TestLogSearchKeepsPreciseRange(t *testing.T) {
 		"?fromAt=2026-11-01T10:15:00Z&toAt=2026-11-01T10:16:00Z&from=100",
 		"?from=100", "?to=200", "?from=200&to=100", "?from=100&to=100",
 		"?from=100&to=2026-11-01", "?from=100&to=200&offset=-60",
-		"?from=1793528100000&to=1793528160000", "?from=abc&to=200",
+		"?from=1793528100000&to=1793528160000", "?from=100.5&to=200&unit=ms", "?from=100&to=200&unit=us",
+		"?from=110&to=109&unit=ms", "?from=1&unit=ms", "?from=abc&to=200",
 	} {
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+invalid, nil))

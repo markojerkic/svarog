@@ -16,11 +16,12 @@ function openActions(button, point) {
   menu.dataset.permalink = context.href;
   const download = new URL(context);
   download.pathname += "/download";
-  for (const name of ["from", "to", "text", "instance"]) {
+  for (const name of ["from", "to", "unit", "text", "instance"]) {
     if (search.searchParams.has(name))
       context.searchParams.set(name, search.searchParams.get(name));
   }
   if (!search.searchParams.has("from") && menu.dataset.archiveStart) {
+    search.searchParams.set("unit", "ms");
     search.searchParams.set("from", menu.dataset.archiveStart);
     search.searchParams.set("to", menu.dataset.archiveEnd);
   }
