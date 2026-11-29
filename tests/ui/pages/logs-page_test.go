@@ -119,6 +119,32 @@ func TestLogSearchIsOnlyInTheLogsWorkspace(t *testing.T) {
 	}
 }
 
+func TestSearchDialogSharesToolbarRangeControls(t *testing.T) {
+	for name, page := range map[string]templ.Component{
+		"logs":    pages.LogsPage(pages.LogsPageProps{}),
+		"archive": pages.ArchiveSearch(pages.ArchiveSearchProps{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var output bytes.Buffer
+			if err := page.Render(t.Context(), &output); err != nil {
+				t.Fatal(err)
+			}
+			html := output.String()
+			for _, control := range []string{`data-log-range-calendar`, `data-log-range-preset="15"`, `data-log-range-preset="60"`, `data-log-range-preset="1440"`} {
+				if count := strings.Count(html, control); count != 2 {
+					t.Errorf("Expected %s in both the toolbar and search dialog, found %d", control, count)
+				}
+			}
+			if strings.Contains(html, `data-log-range-preset="today"`) || !strings.Contains(html, `data-clear-search-range`) {
+				t.Error("Search must offer one day-long preset and a control to clear the selected range")
+			}
+			if !strings.Contains(html, `id="log-search-range-calendar"`) || !strings.Contains(html, `data-default-label="Last 24 hours"`) {
+				t.Error("The search dialog must have its own calendar and default 24-hour range")
+			}
+		})
+	}
+}
+
 func TestLogsPageLiveState(t *testing.T) {
 	anchor := "42"
 	for _, tc := range []struct {

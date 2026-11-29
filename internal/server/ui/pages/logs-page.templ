@@ -137,7 +137,11 @@ templ LogsPage(props LogsPageProps) {
 			</div>
 		</section>
 		@logs.SharedLogMenu()
-		@logs.SearchDialog(fmt.Sprintf("/logs/%s/%s", props.ProjectId, props.ClientId), props.Search, props.Instances, props.Range.Query())
+		@logs.SearchDialog(fmt.Sprintf("/logs/%s/%s", props.ProjectId, props.ClientId), props.Search, props.Instances, props.Range.Query()) {
+			@searchRangeField(props.Range.Query()) {
+				@logRangePicker(props, true)
+			}
+		}
 		if auth.IsAdmin(ctx) {
 			@archives.SettingsSheet()
 		}
@@ -375,34 +379,60 @@ func logDateRangeLabel(ctx context.Context, from, to string) string {
 }
 
 templ LogRangeFilter(props LogsPageProps) {
+	@logRangePicker(props, false)
+}
+
+templ searchRangeField(initial url.Values) {
+	<div id="log-search-range-field" data-initial-range={ initial.Encode() } data-default-label={ i18n.T(ctx, "logs.last_24_hours") } class="border-t px-4 py-3 sm:px-5">
+		<div class="log-filter-field w-fit">
+			<span class="log-field-label">{ i18n.T(ctx, "logs.date_range") }</span>
+			<div class="log-field-control">
+				{ children... }
+				<button type="button" class="log-clear" data-clear-search-range aria-label={ i18n.T(ctx, "logs.clear_range") } title={ i18n.T(ctx, "logs.clear_range") }>
+					@icon.X(icon.Props{Size: 13})
+				</button>
+			</div>
+		</div>
+	</div>
+}
+
+templ logRangePicker(props LogsPageProps, inSearch bool) {
 	{{
+		id, timeFormID := "log-range", "log-time-range-form"
 		label := logRangeLabel(ctx, props.Range)
+		align := popover.AlignEnd
+		if inSearch {
+			id, timeFormID = "log-search-range", "log-search-time-range-form"
+			align = popover.AlignStart
+			if props.Range == nil {
+				label = i18n.T(ctx, "logs.last_24_hours")
+			}
+		}
 		timeQuery := props.Range.Query()
 		action := fmt.Sprintf("/logs/%s/%s", props.ProjectId, props.ClientId)
 		cleared := props
 		cleared.Range = nil
 		clearPath := cleared.ToPath(props.Instances, nil, "", props.Search)
+		formAttrs := templ.Attributes{
+			"method": "get", "action": action, "hx-get": action,
+			"hx-target": "body", "hx-swap": "innerHTML", "hx-push-url": "true", "hx-sync": "body:replace",
+		}
+		if inSearch {
+			formAttrs = templ.Attributes{"hx-boost": "false"}
+		}
 	}}
-	@logRangePopover("log-range", label, popover.AlignEnd, button.SizeSm) {
+	@logRangePopover(id, label, align, button.SizeSm) {
 		<form
-			id="log-time-range-form"
-			method="get"
-			action={ templ.SafeURL(action) }
-			hx-get={ action }
-			hx-target="body"
-			hx-swap="innerHTML"
-			hx-push-url="true"
-			hx-sync="body:replace"
+			id={ timeFormID }
+			{ formAttrs... }
 			class="space-y-2 border-b pb-2"
 		>
-			@QueryFilterFields(props)
+			if !inSearch {
+				@QueryFilterFields(props)
+			}
 			<input type="hidden" name="fromAt" value={ timeQuery.Get("fromAt") }/>
 			<input type="hidden" name="toAt" value={ timeQuery.Get("toAt") }/>
-			<div class="flex flex-wrap gap-1">
-				@LogRangePreset("15", i18n.T(ctx, "logs.last_15_minutes"))
-				@LogRangePreset("60", i18n.T(ctx, "logs.last_hour"))
-				@LogRangePreset("today", i18n.T(ctx, "logs.today"))
-			</div>
+			@logRangePresets()
 			<details class="text-sm">
 				<summary class="cursor-pointer">{ i18n.T(ctx, "logs.precise_range") }</summary>
 				<div class="mt-2 flex flex-col gap-2">
@@ -415,23 +445,19 @@ templ LogRangeFilter(props LogsPageProps) {
 			</details>
 		</form>
 		<form
-			id="log-range-form"
-			method="get"
-			action={ templ.SafeURL(action) }
-			hx-get={ action }
-			hx-target="body"
-			hx-swap="innerHTML"
-			hx-push-url="true"
-			hx-sync="body:replace"
+			id={ id + "-form" }
+			{ formAttrs... }
 			class="space-y-2"
 		>
-			@QueryFilterFields(props)
+			if !inSearch {
+				@QueryFilterFields(props)
+			}
 			<input type="hidden" name="offset" value="0"/>
 			<input type="hidden" name="from" value={ timeQuery.Get("from") }/>
 			<input type="hidden" name="to" value={ timeQuery.Get("to") }/>
-			@logRangeCalendar(timeQuery.Get("from"), timeQuery.Get("to"))
+			@logRangeCalendar(id+"-calendar", timeQuery.Get("from"), timeQuery.Get("to"))
 			<div class="flex items-center justify-end gap-2">
-				if props.Range != nil {
+				if !inSearch && props.Range != nil {
 					<a href={ templ.SafeURL(clearPath) } class="text-sm text-muted-foreground hover:text-foreground" hx-target="body" hx-swap="innerHTML">{ i18n.T(ctx, "logs.clear_range") }</a>
 				}
 				@button.Button(button.Props{
@@ -466,13 +492,14 @@ templ logRangePopover(id, label string, align popover.Align, size button.Size) {
 	}
 }
 
-templ logRangeCalendar(fromDate, toDate string) {
+templ logRangeCalendar(id, fromDate, toDate string) {
 	{{
 		from, _ := time.Parse(time.DateOnly, fromDate)
 		to, _ := time.Parse(time.DateOnly, toDate)
 	}}
 	@calendar.Calendar(calendar.Props{
-		ID:           "log-range-calendar",
+		ID:           id,
+		Attributes:   templ.Attributes{"data-log-range-calendar": true},
 		Class:        "w-full p-0",
 		Mode:         calendar.ModeRange,
 		Locale:       i18n.Locale(ctx),
@@ -490,6 +517,14 @@ templ QueryFilterFields(props LogsPageProps) {
 			<input type="hidden" name="instance" value={ instance }/>
 		}
 	}
+}
+
+templ logRangePresets() {
+	<div class="flex flex-wrap gap-1">
+		@LogRangePreset("15", i18n.T(ctx, "logs.last_15_minutes"))
+		@LogRangePreset("60", i18n.T(ctx, "logs.last_hour"))
+		@LogRangePreset("1440", i18n.T(ctx, "logs.last_24_hours"))
+	</div>
 }
 
 templ LogRangePreset(preset, label string) {

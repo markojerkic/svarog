@@ -51,7 +51,7 @@ document.addEventListener("keydown", (event) => {
 // focus its input immediately without changing other dialogs' focus behavior.
 document.addEventListener("focusin", (event) => {
   if (event.target.id === "log-search-dialog") {
-    event.target.querySelector("input").focus();
+    event.target.querySelector("#log-search-input").focus();
   }
 });
 
@@ -59,6 +59,7 @@ document.addEventListener("dialog-open-change", (event) => {
   if (event.target.id !== "log-search-dialog") return;
   const input = event.target.querySelector("#log-search-input");
   if (event.detail.open) {
+    resetSearchRange(input.form);
     input.value = input.defaultValue;
   } else if (input.form) {
     input.value = input.defaultValue;

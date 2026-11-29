@@ -149,13 +149,17 @@ func TestArchiveSearchFromURL(t *testing.T) {
 	}
 
 	require.Equal(t, http.StatusOK, get(nil).Code)
-	params := url.Values{"text": {"error & timeout"}}
+	params := url.Values{"text": {"error & timeout"}, "instance": {"worker"}}
+	clearURL := path + "?" + params.Encode()
 	response := get(params)
-	require.Equal(t, http.StatusBadRequest, response.Code)
-	require.Contains(t, response.Body.String(), "Select a date range to search the archive.")
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Contains(t, response.Body.String(), `value="error &amp; timeout"`)
+	require.Contains(t, response.Body.String(), `name="instance" value="worker"`)
 	require.Empty(t, stub.searches)
 
 	params.Set("from", "1774738800")
+	require.Equal(t, http.StatusBadRequest, get(params).Code)
+	require.Empty(t, stub.searches)
 	params.Set("to", "1774821600")
 	for _, requestType := range []string{"partial", "full"} {
 		req := httptest.NewRequest(http.MethodGet, path+"?"+params.Encode(), nil)
@@ -165,6 +169,7 @@ func TestArchiveSearchFromURL(t *testing.T) {
 		server.ServeHTTP(response, req)
 		require.Equal(t, http.StatusOK, response.Code)
 		require.Contains(t, response.Body.String(), `id="archive-results"`)
+		require.Contains(t, html.UnescapeString(response.Body.String()), `href="`+clearURL+`"`)
 		if requestType == "partial" {
 			require.NotContains(t, response.Body.String(), `id="archive-search-form"`)
 		} else {

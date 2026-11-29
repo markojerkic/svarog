@@ -25,7 +25,11 @@ type ArchiveSearchProps struct {
 }
 
 func (p ArchiveSearchProps) searchURL(cursor string) string {
-	params := url.Values{"from": {p.FromUnix}, "to": {p.ToUnix}, "text": {p.Text}}
+	params := url.Values{"text": {p.Text}}
+	if p.FromUnix != "" {
+		params.Set("from", p.FromUnix)
+		params.Set("to", p.ToUnix)
+	}
 	if p.Instance != nil {
 		params.Set("instance", *p.Instance)
 	}
@@ -47,6 +51,7 @@ templ ArchiveSearch(p ArchiveSearchProps) {
 			}
 			<form
 				id="archive-search-form"
+				data-archive-range="archive-range"
 				method="get"
 				action={ templ.SafeURL(archives.ArchivePanelURL(p.ProjectID, p.ClientID) + "/search") }
 				hx-boost="true"
@@ -67,30 +72,8 @@ templ ArchiveSearch(p ArchiveSearchProps) {
 					<div class="log-filter-field">
 						<span class="log-field-label">{ i18n.T(ctx, "logs.date_range") }</span>
 						<div class="log-field-control">
-							@logRangePopover("archive-range", i18n.T(ctx, "logs.date_range"), popover.AlignStart, button.SizeSm) {
-								<div class="flex flex-wrap gap-1">
-									@LogRangePreset("15", i18n.T(ctx, "logs.last_15_minutes"))
-									@LogRangePreset("60", i18n.T(ctx, "logs.last_hour"))
-									@LogRangePreset("today", i18n.T(ctx, "logs.today"))
-								</div>
-								<details class="text-sm">
-									<summary class="cursor-pointer">{ i18n.T(ctx, "logs.precise_range") }</summary>
-									<div class="mt-2 flex flex-wrap gap-2">
-										<label>
-											{ i18n.T(ctx, "logs.time_from") }
-											@input.Input(input.Props{Type: "time", ID: "archive-from-time", Form: "archive-search-form", Attributes: templ.Attributes{"step": "1"}})
-										</label>
-										<label>
-											{ i18n.T(ctx, "logs.time_to") }
-											@input.Input(input.Props{Type: "time", ID: "archive-to-time", Form: "archive-search-form", Attributes: templ.Attributes{"step": "1"}})
-										</label>
-									</div>
-								</details>
-								@logRangeCalendar("", "")
-								@button.Button(button.Props{Type: button.TypeButton, Size: button.SizeSm, Class: "self-end", Attributes: templ.Attributes{"data-archive-range-done": true}}) {
-									{ i18n.T(ctx, "logs.apply_dates") }
-								}
-							}
+							@archiveRangePicker("archive-range", "archive-search-form", i18n.T(ctx, "logs.date_range"))
+							@archiveClearRange(p, false)
 						</div>
 					</div>
 					@archiveInstanceControl(p, false)
@@ -111,9 +94,55 @@ templ ArchiveSearch(p ArchiveSearchProps) {
 			<div class="flex items-center gap-4 px-4 sm:px-5">
 				@logs.SearchBox("archive-search-form", "text", p.Text, templ.Attributes{"maxlength": archive.MaxSearchText})
 			</div>
+			@searchRangeField(nil) {
+				<form id="archive-search-range-draft" data-archive-range="log-search-range" hx-boost="false">
+					<input type="hidden" name="from"/>
+					<input type="hidden" name="to"/>
+					@archiveRangePicker("log-search-range", "archive-search-range-draft", i18n.T(ctx, "logs.last_24_hours"))
+				</form>
+			}
+			<p id="archive-search-range-hint" hidden class="px-4 pb-3 text-sm text-muted-foreground sm:px-5" role="status">{ i18n.T(ctx, "archives.range_required") }</p>
 		}
 		@archives.SettingsSheet()
 		@archiveHitMenu()
+	}
+}
+
+templ archiveClearRange(p ArchiveSearchProps, update bool) {
+	<span
+		id="archive-clear-range"
+		class="contents"
+		if update {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if p.FromUnix != "" {
+			{{ p.FromUnix, p.ToUnix = "", "" }}
+			@clearLogFilter(p.searchURL(""), i18n.T(ctx, "logs.clear_range"))
+		}
+	</span>
+}
+
+templ archiveRangePicker(id, formID, label string) {
+	@logRangePopover(id, label, popover.AlignStart, button.SizeSm) {
+		@logRangePresets()
+		<details class="text-sm">
+			<summary class="cursor-pointer">{ i18n.T(ctx, "logs.precise_range") }</summary>
+			<div class="mt-2 flex flex-wrap gap-2">
+				<label>
+					{ i18n.T(ctx, "logs.time_from") }
+					@input.Input(input.Props{Type: "time", ID: id + "-from-time", Form: formID, Attributes: templ.Attributes{"step": "1"}})
+				</label>
+				<label>
+					{ i18n.T(ctx, "logs.time_to") }
+					@input.Input(input.Props{Type: "time", ID: id + "-to-time", Form: formID, Attributes: templ.Attributes{"step": "1"}})
+				</label>
+			</div>
+		</details>
+		@logRangeCalendar(id+"-calendar", "", "")
+		@button.Button(button.Props{Type: button.TypeButton, Form: formID, Size: button.SizeSm, Class: "self-end", Attributes: templ.Attributes{"data-archive-range-done": true}}) {
+			{ i18n.T(ctx, "logs.apply_dates") }
+		}
 	}
 }
 
@@ -211,6 +240,7 @@ templ archiveInstanceControl(p ArchiveSearchProps, update bool) {
 
 templ ArchiveSearchResponse(p ArchiveSearchProps) {
 	@archiveQueryControl(p, true)
+	@archiveClearRange(p, true)
 	@archiveInstanceControl(p, true)
 	@logFilterSummary(p.filterLabels(ctx), true)
 	@ArchiveSearchResults(p)

@@ -67,9 +67,12 @@ templ SearchDialog(action, search string, instances *[]string, timeRange url.Val
 					<input type="hidden" name="instance" value={ instance }/>
 				}
 			}
-			@QueryFields(timeRange)
+			<fieldset hidden id="log-search-bounds">
+				@QueryFields(timeRange)
+			</fieldset>
 			@SearchBox("log-search-form", "search", search, nil)
 		</form>
+		{ children... }
 	}
 }
 

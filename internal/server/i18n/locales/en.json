@@ -107,7 +107,7 @@
   "logs.wrap_lines": { "other": "Wrap lines" },
   "logs.last_15_minutes": { "other": "Last 15 min" },
   "logs.last_hour": { "other": "Last hour" },
-  "logs.today": { "other": "Today" },
+  "logs.last_24_hours": { "other": "Last 24 hours" },
   "logs.precise_range": { "other": "Exact time (local)" },
   "logs.time_from": { "other": "From" },
   "logs.time_to": { "other": "To" },

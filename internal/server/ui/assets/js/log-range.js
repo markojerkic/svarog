@@ -3,12 +3,15 @@ function isoDate(date) {
 }
 
 document.addEventListener("calendar-select", (event) => {
-  if (!(event.target instanceof Element) || !event.target.closest("#log-range-calendar")) return;
+  if (!event.target.closest?.("[data-log-range-calendar]")) return;
   const selected = event.detail?.selected;
   const from = selected?.from instanceof Date ? selected.from : null;
   const to = selected?.to instanceof Date ? selected.to : null;
-  if (event.target.closest("#archive-range")) {
-    setArchiveDays(document.getElementById("archive-search-form"), from, to);
+  const archiveForm = event.target
+    .closest("[data-slot=popover-content]")
+    ?.querySelector("[data-archive-range-done]")?.form;
+  if (archiveForm) {
+    setArchiveDays(archiveForm, from, to);
     return;
   }
   const form = event.target.closest("form");
@@ -21,7 +24,13 @@ document.addEventListener("calendar-select", (event) => {
 function setArchiveDays(form, from, to) {
   form.dataset.fromDay = from ? isoDate(from) : "";
   form.dataset.toDay = to ? isoDate(to) : form.dataset.fromDay;
-  const trigger = document.getElementById("archive-range-trigger");
+  if (form.id === "archive-search-range-draft") {
+    document
+      .getElementById(form.dataset.archiveRange)
+      .querySelector("[data-archive-range-done]").disabled = !from;
+    return;
+  }
+  const trigger = document.getElementById(form.dataset.archiveRange + "-trigger");
   if (from) {
     document.getElementById("archive-range-error").hidden = true;
     trigger.removeAttribute("aria-invalid");
@@ -48,33 +57,137 @@ window.templ.lifecycle.register("#archive-search-form", {
 });
 
 function restoreArchiveRange(form, from, to) {
-  const fromClock = localDateTime(from).split("T")[1];
-  const toClock = localDateTime(to).split("T")[1];
-  const fromInput = form.elements["archive-from-time"];
-  const toInput = form.elements["archive-to-time"];
+  const fromClock = from ? localDateTime(from).split("T")[1] : "";
+  const toClock = to ? localDateTime(to).split("T")[1] : "";
+  const fromInput = form.elements[form.dataset.archiveRange + "-from-time"];
+  const toInput = form.elements[form.dataset.archiveRange + "-to-time"];
   fromInput.value = fromClock === "00:00:00" ? "" : fromClock;
   toInput.value = toClock === "00:00:00" ? "" : toClock;
   toInput.closest("details").open = Boolean(fromInput.value || toInput.value);
   // The calendar includes the last day; the URL excludes its end instant.
-  if (!toInput.value) to.setTime(to.getTime() - 1000);
-  from.setHours(0, 0, 0, 0);
-  to.setHours(0, 0, 0, 0);
+  if (to && !toInput.value) to.setTime(to.getTime() - 1000);
+  from?.setHours(0, 0, 0, 0);
+  to?.setHours(0, 0, 0, 0);
   setArchiveDays(form, from, to);
-  const calendar = document.getElementById("log-range-calendar");
-  window.templ.calendar.setMonth(calendar, from);
-  window.templ.calendar.setSelected(calendar, { from, to });
+  const calendar = document.getElementById(form.dataset.archiveRange + "-calendar");
+  window.templ.calendar.setMonth(calendar, from || new Date());
+  window.templ.calendar.setSelected(calendar, from ? { from, to } : undefined);
 }
 
 function presetRange(preset) {
   const now = new Date();
-  if (preset === "today") {
-    const from = new Date(now);
-    from.setHours(0, 0, 0, 0);
-    const to = new Date(from);
-    to.setDate(to.getDate() + 1);
-    return [from, to];
-  }
   return [new Date(now.getTime() - Number(preset) * 60_000), now];
+}
+
+function resetSearchRange(form) {
+  const field = document.getElementById("log-search-range-field");
+  let range = new URLSearchParams(field.dataset.initialRange);
+  const archive = form.id === "archive-search-form";
+  if (archive && form.elements.from.value && form.elements.to.value) {
+    range = new URLSearchParams({
+      fromAt: new Date(Number(form.elements.from.value) * 1000).toISOString(),
+      toAt: new Date(Number(form.elements.to.value) * 1000).toISOString(),
+    });
+  }
+  const toolbar = document.getElementById(archive ? "archive-range-trigger" : "log-range-trigger");
+  if (!range.size && !new URLSearchParams(location.search).has(archive ? "text" : "search")) {
+    range.set("preset", "1440");
+    setSearchRange(range, field.dataset.defaultLabel);
+  } else {
+    setSearchRange(range, range.size ? toolbar.querySelector("span").textContent : toolbar.title);
+  }
+}
+
+function setSearchRange(range, label) {
+  document.getElementById("log-search-range-field").dataset.range = range.toString();
+  document.querySelector("#log-search-range-trigger span").textContent = label;
+  document.querySelector("[data-clear-search-range]").hidden = !range.size;
+  const hint = document.getElementById("archive-search-range-hint");
+  if (hint) {
+    hint.hidden = !!range.size;
+    document.querySelector(
+      '#log-search-dialog button[form="archive-search-form"][type=submit]',
+    ).disabled = !range.size;
+  }
+}
+
+function stageSearchTimes(from, to) {
+  const format = new Intl.DateTimeFormat(document.documentElement.lang, {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+  setSearchRange(
+    new URLSearchParams({ fromAt: from.toISOString(), toAt: to.toISOString() }),
+    format.formatRange(from, to),
+  );
+  window.templ.popover.close("log-search-range");
+}
+
+function searchRange() {
+  return new URLSearchParams(document.getElementById("log-search-range-field").dataset.range);
+}
+
+function searchBounds(range) {
+  if (range.has("preset")) return presetRange(range.get("preset"));
+  if (range.has("fromAt")) return [new Date(range.get("fromAt")), new Date(range.get("toAt"))];
+  if (!range.has("from")) return null;
+  const from = range.get("from");
+  const to = range.get("to") || from;
+  // The log endpoint interprets both inclusive calendar dates with the URL's offset.
+  const offset = Number(range.get("offset")) * 60_000;
+  return [new Date(Date.parse(from) + offset), new Date(Date.parse(to) + offset + 86_400_000)];
+}
+
+function populateSearchRangePicker(popup) {
+  const range = searchRange();
+  const bounds = searchBounds(range);
+  const archive = document.getElementById("archive-search-range-draft");
+  if (archive) {
+    setArchiveRange(archive, ...(bounds || []));
+    return;
+  }
+  const dates = popup.querySelector("#log-search-range-form");
+  const fromDay = range.get("from") || (bounds ? isoDate(bounds[0]) : "");
+  const toDay = range.get("to") || (bounds ? isoDate(new Date(bounds[1].getTime() - 1)) : "");
+  dates.elements.from.value = fromDay;
+  dates.elements.to.value = toDay;
+  dates.querySelector("[type=submit]").disabled = !fromDay;
+  const from = fromDay ? new Date(fromDay + "T00:00") : undefined;
+  const to = toDay ? new Date(toDay + "T00:00") : undefined;
+  const calendar = popup.querySelector("#log-search-range-calendar");
+  window.templ.calendar.setMonth(calendar, from || new Date());
+  window.templ.calendar.setSelected(calendar, from ? { from, to } : undefined);
+  popup.querySelector("[data-log-time-from]").value = bounds ? localDateTime(bounds[0]) : "";
+  popup.querySelector("[data-log-time-to]").value = bounds ? localDateTime(bounds[1]) : "";
+}
+
+function applySearchRange(form) {
+  const range = searchRange();
+  const bounds = searchBounds(range);
+  if (form.id === "archive-search-form") {
+    setArchiveRange(form, ...(bounds || []));
+    return;
+  }
+  if (range.has("preset")) {
+    range.delete("preset");
+    range.set("fromAt", bounds[0].toISOString());
+    range.set("toAt", bounds[1].toISOString());
+  }
+  const fields = form.querySelector("#log-search-bounds");
+  fields.replaceChildren();
+  for (const [name, value] of range) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    fields.append(input);
+  }
+}
+
+function setArchiveRange(form, from, to) {
+  form.elements.from.value = from ? String(Math.floor(from.getTime() / 1000)) : "";
+  form.elements.to.value = to ? String(Math.floor(to.getTime() / 1000)) : "";
+  restoreArchiveRange(form, from, to);
 }
 
 function archiveUnixSeconds(day, clock, previous) {
@@ -91,9 +204,27 @@ document.addEventListener(
   "submit",
   (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || form.id !== "log-range-form") return;
+    if (
+      !(form instanceof HTMLFormElement) ||
+      !form.matches("#log-range-form, #log-search-range-form")
+    )
+      return;
     form.elements.offset.value = String(new Date().getTimezoneOffset());
     if (!form.elements.from.value) event.preventDefault();
+    if (form.id === "log-search-range-form") {
+      event.preventDefault();
+      if (!form.elements.from.value) return;
+      const from = form.elements.from.value;
+      const to = form.elements.to.value || from;
+      const format = new Intl.DateTimeFormat(document.documentElement.lang, {
+        dateStyle: "medium",
+      });
+      setSearchRange(
+        new URLSearchParams({ from, to, offset: form.elements.offset.value }),
+        format.formatRange(new Date(from + "T00:00"), new Date(to + "T00:00")),
+      );
+      window.templ.popover.close("log-search-range");
+    }
   },
   true,
 );
@@ -118,9 +249,20 @@ document.addEventListener("focusin", (event) => {
 });
 
 document.addEventListener("click", (event) => {
-  if (event.target.closest("[data-archive-range-done]")) {
-    window.templ.popover.close("archive-range");
-    document.getElementById("archive-search-form").requestSubmit();
+  if (event.target.closest("[data-clear-search-range]")) {
+    setSearchRange(
+      new URLSearchParams(),
+      document.getElementById("log-search-range-trigger").title,
+    );
+    window.templ.popover.close("log-search-range");
+    document.getElementById("log-search-input").focus();
+    return;
+  }
+  const done = event.target.closest("[data-archive-range-done]");
+  if (done) {
+    const form = done.form;
+    if (form.id === "archive-search-form") window.templ.popover.close("archive-range");
+    form.requestSubmit();
     return;
   }
   if (event.target.closest("[data-archive-clear-text]")) {
@@ -141,12 +283,17 @@ document.addEventListener("click", (event) => {
   }
   const preset = event.target.closest("[data-log-range-preset]");
   if (!preset) return;
+  if (preset.closest("#log-search-range")) {
+    setSearchRange(
+      new URLSearchParams({ preset: preset.dataset.logRangePreset }),
+      preset.textContent.trim(),
+    );
+    window.templ.popover.close("log-search-range");
+    return;
+  }
   if (preset.closest("#archive-range")) {
     const form = document.getElementById("archive-search-form");
-    const [from, to] = presetRange(preset.dataset.logRangePreset);
-    form.elements.from.value = String(Math.floor(from.getTime() / 1000));
-    form.elements.to.value = String(Math.floor(to.getTime() / 1000));
-    restoreArchiveRange(form, from, to);
+    setArchiveRange(form, ...presetRange(preset.dataset.logRangePreset));
     window.templ.popover.close("archive-range");
     form.requestSubmit();
     return;
@@ -174,6 +321,8 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("popover-open-change", (event) => {
   if (!event.detail.open) return;
+  const picker = event.target.querySelector("#log-search-range");
+  if (picker) populateSearchRangePicker(picker);
   const input = event.target.querySelector("#archive-instance-name");
   if (input && input.value) {
     input.value = "";
@@ -195,17 +344,32 @@ document.addEventListener(
   "submit",
   (event) => {
     const form = event.target;
-    if (
-      !(form instanceof HTMLFormElement) ||
-      !form.matches("#log-time-range-form, #archive-search-form")
-    )
+    if (!(form instanceof HTMLFormElement)) return;
+    const archiveDialogSearch =
+      form.id === "archive-search-form" && event.submitter?.closest("#log-search-dialog");
+    if (archiveDialogSearch && !searchRange().size) {
+      event.preventDefault();
       return;
-    if (form.id === "archive-search-form") {
-      form.elements.text.defaultValue = form.elements.text.value;
-      window.templ.dialog.close("log-search-dialog");
+    }
+    if (form.id === "log-search-form" || archiveDialogSearch) {
+      applySearchRange(form);
+    }
+    if (form.dataset.archiveRange) {
+      const draft = form.id === "archive-search-range-draft";
+      if (draft) event.preventDefault();
+      else {
+        form.elements.text.defaultValue = form.elements.text.value;
+        window.templ.dialog.close("log-search-dialog");
+      }
       if (!form.dataset.fromDay) {
+        // Editing another filter on the waiting screen keeps the archive idle.
+        if (!draft && !form.elements.from.value && !form.elements.to.value) {
+          form.elements.from.disabled = form.elements.to.disabled = true;
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
+        if (draft) return;
         const trigger = document.getElementById("archive-range-trigger");
         const warning = document.getElementById("archive-range-error");
         warning.hidden = false;
@@ -217,10 +381,10 @@ document.addEventListener(
         trigger.focus();
         return;
       }
-      const toInput = form.elements["archive-to-time"];
+      const toInput = form.elements[form.dataset.archiveRange + "-to-time"];
       const from = archiveUnixSeconds(
         form.dataset.fromDay,
-        form.elements["archive-from-time"].value || "00:00",
+        form.elements[form.dataset.archiveRange + "-from-time"].value || "00:00",
         form.elements.from.value,
       );
       const to = archiveUnixSeconds(
@@ -231,7 +395,7 @@ document.addEventListener(
       if (!(from < to)) {
         event.preventDefault();
         event.stopPropagation();
-        window.templ.popover.open("archive-range");
+        window.templ.popover.open(form.dataset.archiveRange);
         toInput.closest("details").open = true;
         toInput.setCustomValidity(window.svarogI18n("logs.invalid_range"));
         toInput.reportValidity();
@@ -240,8 +404,11 @@ document.addEventListener(
       }
       form.elements.from.value = String(from);
       form.elements.to.value = String(to);
+      form.elements.from.disabled = form.elements.to.disabled = false;
+      if (draft) stageSearchTimes(new Date(from * 1000), new Date(to * 1000));
       return;
     }
+    if (!form.matches("#log-time-range-form, #log-search-time-range-form")) return;
     const preset = form.dataset.rangePreset;
     const toInput = form.querySelector("[data-log-time-to]");
     let from, to;
@@ -262,6 +429,10 @@ document.addEventListener(
     }
     form.elements.fromAt.value = from.toISOString();
     form.elements.toAt.value = to.toISOString();
+    if (form.id === "log-search-time-range-form") {
+      event.preventDefault();
+      stageSearchTimes(from, to);
+    }
   },
   true,
 );

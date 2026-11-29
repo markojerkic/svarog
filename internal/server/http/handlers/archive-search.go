@@ -58,7 +58,7 @@ func (a *ArchiveRouter) searchArchives(c *echo.Context) error {
 		}
 		return utils.Render(c, status, pages.ArchiveSearch(p))
 	}
-	if !more && !params.Has("from") && !params.Has("to") && !params.Has("text") {
+	if !more && !params.Has("from") && !params.Has("to") {
 		return render(http.StatusOK)
 	}
 	if params.Get("from") == "" || params.Get("to") == "" {

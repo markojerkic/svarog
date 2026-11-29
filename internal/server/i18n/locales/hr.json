@@ -109,7 +109,7 @@
   "logs.wrap_lines": { "other": "Prelamaj retke" },
   "logs.last_15_minutes": { "other": "Zadnjih 15 min" },
   "logs.last_hour": { "other": "Zadnji sat" },
-  "logs.today": { "other": "Danas" },
+  "logs.last_24_hours": { "other": "Posljednjih 24 h" },
   "logs.precise_range": { "other": "Točno vrijeme (lokalno)" },
   "logs.time_from": { "other": "Od" },
   "logs.time_to": { "other": "Do" },
