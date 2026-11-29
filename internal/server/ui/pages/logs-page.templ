@@ -11,7 +11,6 @@ import "strings"
 import "net/url"
 import "slices"
 import "strconv"
-import "time"
 import "github.com/markojerkic/svarog/internal/server/ui/components/calendar"
 import "github.com/markojerkic/svarog/internal/server/ui/components/popover"
 import "github.com/markojerkic/svarog/internal/server/ui/shadcnutil"
@@ -136,7 +135,7 @@ templ LogsPage(props LogsPageProps) {
 				}
 			</div>
 		</section>
-		@logs.SharedLogMenu()
+		@logs.SharedLogMenu(props.Range.Query().Encode())
 		@logs.SearchDialog(fmt.Sprintf("/logs/%s/%s", props.ProjectId, props.ClientId), props.Search, props.Instances, props.Range.Query()) {
 			@searchRangeField(props.Range.Query()) {
 				@logRangePicker(props, true)
@@ -165,7 +164,7 @@ templ logWorkspaceHeader(title string, display LogDisplayOptions, archiveTrigger
 	</div>
 }
 
-templ logFilterToggle(filters []string) {
+templ logFilterToggle(filters []templ.Component) {
 	<button type="button" class="log-panel-toggle" aria-expanded="false" aria-controls="log-filter-fields">
 		@icon.ListFilter(icon.Props{Size: 16})
 		<span>{ i18n.T(ctx, "logs.filters") }</span>
@@ -174,7 +173,7 @@ templ logFilterToggle(filters []string) {
 	</button>
 }
 
-templ logFilterSummary(filters []string, update bool) {
+templ logFilterSummary(filters []templ.Component, update bool) {
 	<span
 		id="log-filter-summary"
 		class="contents"
@@ -184,7 +183,14 @@ templ logFilterSummary(filters []string, update bool) {
 	>
 		if len(filters) > 0 {
 			<span class="log-count">{ strconv.Itoa(len(filters)) }</span>
-			<span class="log-filter-summary">{ strings.Join(filters, " · ") }</span>
+			<span class="log-filter-summary">
+				for i, label := range filters {
+					if i > 0 {
+						{ " · " }
+					}
+					@label
+				}
+			</span>
 		}
 	</span>
 }
@@ -290,28 +296,26 @@ templ logMode(props LogsPageProps) {
 	}
 }
 
-func formatLogDate(ctx context.Context, iso string) string {
-	parsed, err := time.Parse("2006-01-02", iso)
-	if err != nil {
-		return iso
-	}
-	if i18n.LanguageFrom(ctx) == i18n.Croatian {
-		return parsed.Format("2. 1. 2006.")
-	}
-	return parsed.Format("2 Jan 2006")
+templ filterText(text string) {
+	{ text }
 }
 
-func (p LogsPageProps) activeFilterLabels(ctx context.Context) []string {
-	var parts []string
+templ localRangeLabel(from, to string) {
+	<span data-range-from={ from } data-range-to={ to }>{ i18n.T(ctx, "logs.date_range") }</span>
+}
+
+func (p LogsPageProps) activeFilterLabels(ctx context.Context) []templ.Component {
+	var parts []templ.Component
 	if p.Search != "" {
-		parts = append(parts, p.Search)
+		parts = append(parts, filterText(p.Search))
 	}
 	if p.Range != nil {
-		parts = append(parts, logRangeLabel(ctx, p.Range))
+		bounds := p.Range.Query()
+		parts = append(parts, localRangeLabel(bounds.Get("from"), bounds.Get("to")))
 	}
 	if p.Instances != nil {
 		for _, instance := range *p.Instances {
-			parts = append(parts, logInstanceLabel(ctx, instance))
+			parts = append(parts, filterText(logInstanceLabel(ctx, instance)))
 		}
 	}
 	return parts
@@ -358,26 +362,6 @@ templ clearLogFilter(path, label string) {
 	</a>
 }
 
-func logRangeLabel(ctx context.Context, r *LogRange) string {
-	if r == nil {
-		return i18n.T(ctx, "logs.date_range")
-	}
-	if r.FromDate == "" {
-		return r.From.UTC().Format("02 Jan 15:04") + " – " + r.To.UTC().Format("02 Jan 15:04") + " UTC"
-	}
-	return logDateRangeLabel(ctx, r.FromDate, r.ToDate)
-}
-
-func logDateRangeLabel(ctx context.Context, from, to string) string {
-	if from == "" {
-		return i18n.T(ctx, "logs.date_range")
-	}
-	if to == "" || from == to {
-		return formatLogDate(ctx, from)
-	}
-	return formatLogDate(ctx, from) + " – " + formatLogDate(ctx, to)
-}
-
 templ LogRangeFilter(props LogsPageProps) {
 	@logRangePicker(props, false)
 }
@@ -399,16 +383,19 @@ templ searchRangeField(initial url.Values) {
 templ logRangePicker(props LogsPageProps, inSearch bool) {
 	{{
 		id, timeFormID := "log-range", "log-time-range-form"
-		label := logRangeLabel(ctx, props.Range)
+		timeQuery := props.Range.Query()
+		label := filterText(i18n.T(ctx, "logs.date_range"))
+		if props.Range != nil {
+			label = localRangeLabel(timeQuery.Get("from"), timeQuery.Get("to"))
+		}
 		align := popover.AlignEnd
 		if inSearch {
 			id, timeFormID = "log-search-range", "log-search-time-range-form"
 			align = popover.AlignStart
 			if props.Range == nil {
-				label = i18n.T(ctx, "logs.last_24_hours")
+				label = filterText(i18n.T(ctx, "logs.last_24_hours"))
 			}
 		}
-		timeQuery := props.Range.Query()
 		action := fmt.Sprintf("/logs/%s/%s", props.ProjectId, props.ClientId)
 		cleared := props
 		cleared.Range = nil
@@ -430,8 +417,8 @@ templ logRangePicker(props LogsPageProps, inSearch bool) {
 			if !inSearch {
 				@QueryFilterFields(props)
 			}
-			<input type="hidden" name="fromAt" value={ timeQuery.Get("fromAt") }/>
-			<input type="hidden" name="toAt" value={ timeQuery.Get("toAt") }/>
+			<input type="hidden" name="from" value={ timeQuery.Get("from") }/>
+			<input type="hidden" name="to" value={ timeQuery.Get("to") }/>
 			@logRangePresets()
 			<details class="text-sm">
 				<summary class="cursor-pointer">{ i18n.T(ctx, "logs.precise_range") }</summary>
@@ -446,16 +433,16 @@ templ logRangePicker(props LogsPageProps, inSearch bool) {
 		</form>
 		<form
 			id={ id + "-form" }
+			data-log-date-form
 			{ formAttrs... }
 			class="space-y-2"
 		>
 			if !inSearch {
 				@QueryFilterFields(props)
 			}
-			<input type="hidden" name="offset" value="0"/>
 			<input type="hidden" name="from" value={ timeQuery.Get("from") }/>
 			<input type="hidden" name="to" value={ timeQuery.Get("to") }/>
-			@logRangeCalendar(id+"-calendar", timeQuery.Get("from"), timeQuery.Get("to"))
+			@logRangeCalendar(id + "-calendar")
 			<div class="flex items-center justify-end gap-2">
 				if !inSearch && props.Range != nil {
 					<a href={ templ.SafeURL(clearPath) } class="text-sm text-muted-foreground hover:text-foreground" hx-target="body" hx-swap="innerHTML">{ i18n.T(ctx, "logs.clear_range") }</a>
@@ -473,7 +460,7 @@ templ logRangePicker(props LogsPageProps, inSearch bool) {
 	}
 }
 
-templ logRangePopover(id, label string, align popover.Align, size button.Size) {
+templ logRangePopover(id string, label templ.Component, align popover.Align, size button.Size) {
 	@popover.Popover(popover.Props{ID: id}) {
 		@button.Button(button.Props{
 			Variant: button.VariantGhost,
@@ -484,7 +471,7 @@ templ logRangePopover(id, label string, align popover.Align, size button.Size) {
 			}),
 		}) {
 			@icon.Calendar(icon.Props{Class: "size-3.5"})
-			<span class="min-w-0 truncate">{ label }</span>
+			<span class="min-w-0 truncate">@label</span>
 		}
 		@popover.Content(popover.ContentProps{Align: align, Class: "max-h-[65dvh] w-auto max-w-[calc(100vw-2rem)] overflow-auto p-3"}) {
 			{ children... }
@@ -492,19 +479,13 @@ templ logRangePopover(id, label string, align popover.Align, size button.Size) {
 	}
 }
 
-templ logRangeCalendar(id, fromDate, toDate string) {
-	{{
-		from, _ := time.Parse(time.DateOnly, fromDate)
-		to, _ := time.Parse(time.DateOnly, toDate)
-	}}
+templ logRangeCalendar(id string) {
 	@calendar.Calendar(calendar.Props{
-		ID:           id,
-		Attributes:   templ.Attributes{"data-log-range-calendar": true},
-		Class:        "w-full p-0",
-		Mode:         calendar.ModeRange,
-		Locale:       i18n.Locale(ctx),
-		Selected:     calendar.DateRange{From: from, To: to},
-		DefaultMonth: from,
+		ID:         id,
+		Attributes: templ.Attributes{"data-log-range-calendar": true},
+		Class:      "w-full p-0",
+		Mode:       calendar.ModeRange,
+		Locale:     i18n.Locale(ctx),
 	})
 }
 

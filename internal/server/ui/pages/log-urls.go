@@ -4,16 +4,13 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"time"
 
+	"github.com/markojerkic/svarog/internal/lib/unixtime"
 	"github.com/markojerkic/svarog/internal/server/logstore"
 )
 
 type LogRange struct {
 	logstore.TimeRange
-	FromDate string
-	ToDate   string
-	Offset   int
 }
 
 func (p LogsPageProps) ToPath(instances *[]string, cursor *logstore.Cursor, direction, search string) string {
@@ -51,13 +48,7 @@ func (r *LogRange) Query() url.Values {
 	if r == nil {
 		return query
 	}
-	if r.FromDate != "" {
-		query.Set("from", r.FromDate)
-		query.Set("to", r.ToDate)
-		query.Set("offset", strconv.Itoa(r.Offset))
-	} else {
-		query.Set("fromAt", r.From.Format(time.RFC3339Nano))
-		query.Set("toAt", r.To.Format(time.RFC3339Nano))
-	}
+	query.Set("from", unixtime.Format(r.From))
+	query.Set("to", unixtime.Format(r.To))
 	return query
 }

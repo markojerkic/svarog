@@ -14,10 +14,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
+	"github.com/stretchr/testify/require"
+
 	"github.com/markojerkic/svarog/internal/lib/auth"
 	"github.com/markojerkic/svarog/internal/server/http/handlers"
 	"github.com/markojerkic/svarog/internal/server/logstore"
-	"github.com/stretchr/testify/require"
 )
 
 type logSearchStub struct {
@@ -351,21 +352,38 @@ func TestLogSearchKeepsPreciseRange(t *testing.T) {
 	handlers.NewLogsRouter(logs, &projectAccessAuthStub{allowed: true}, &projectAccessProjectsStub{belongs: true},
 		loggedInGroup(e, &auth.LoggedInUser{ID: "user", Role: auth.USER}))
 	path := "/logs/" + projectID + "/" + clientID
-	query := "?fromAt=2026-11-01T10:15:00Z&toAt=2026-11-01T10:16:00Z&search=error&instance=api-1&instance=api-2"
-	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+query, nil))
-	require.Equal(t, http.StatusOK, rec.Code, "the precise range must render successfully")
-	require.Equal(t, []string{"error"}, logs.request.Search.Terms, "the precise range must retain the parsed search")
-	require.Equal(t, []string{"api-1", "api-2"}, logs.request.Instances, "the precise range must retain both selected instances")
-	require.Equal(t, time.Date(2026, 11, 1, 10, 15, 0, 0, time.UTC), logs.request.Range.From, "the lower bound must reach the reader exactly")
-	require.Equal(t, time.Date(2026, 11, 1, 10, 16, 0, 0, time.UTC), logs.request.Range.To, "the upper bound must reach the reader exactly")
-	require.Contains(t, rec.Body.String(), `name="fromAt" value="2026-11-01T10:15:00Z"`, "the range form must retain its start")
-	require.Contains(t, rec.Body.String(), `name="toAt" value="2026-11-01T10:16:00Z"`, "the range form must retain its end")
+	for _, tc := range []struct {
+		query, from, to string
+		start, end      time.Time
+	}{
+		{"from=1793528100&to=1793528160", "1793528100", "1793528160", time.Unix(1793528100, 0), time.Unix(1793528160, 0)},
+		{"fromAt=2026-11-01T10:15:00.123456789Z&toAt=2026-11-01T10:16:00Z", "1793528100.123456789", "1793528160", time.Unix(1793528100, 123456789), time.Unix(1793528160, 0)},
+		{"from=1793528100.123456789&to=1793528160", "1793528100.123456789", "1793528160", time.Unix(1793528100, 123456789), time.Unix(1793528160, 0)},
+		{"from=2026-11-01&to=2026-11-02&offset=-60", "1793487600", "1793660400", time.Unix(1793487600, 0), time.Unix(1793660400, 0)},
+		{"from=-0.25&to=0", "-0.25", "0", time.Unix(-1, 750000000), time.Unix(0, 0)},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?"+tc.query+"&search=error&instance=api-1&instance=api-2", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, []string{"error"}, logs.request.Search.Terms)
+			require.Equal(t, []string{"api-1", "api-2"}, logs.request.Instances)
+			require.Equal(t, tc.start.UTC(), logs.request.Range.From.UTC())
+			require.Equal(t, tc.end.UTC(), logs.request.Range.To.UTC())
+			require.Contains(t, rec.Body.String(), `name="from" value="`+tc.from+`"`)
+			require.Contains(t, rec.Body.String(), `name="to" value="`+tc.to+`"`)
+			require.Contains(t, rec.Body.String(), `data-range="from=`+tc.from+`&amp;to=`+tc.to+`"`)
+			require.NotContains(t, rec.Body.String(), `name="fromAt"`)
+		})
+	}
 
 	for _, invalid := range []string{
 		"?fromAt=2026-11-01T10:15:00Z",
 		"?fromAt=2026-11-01T10:16:00Z&toAt=2026-11-01T10:15:00Z",
-		query + "&from=2026-11-01",
+		"?fromAt=2026-11-01T10:15:00Z&toAt=2026-11-01T10:16:00Z&from=100",
+		"?from=100", "?to=200", "?from=200&to=100", "?from=100&to=100",
+		"?from=100&to=2026-11-01", "?from=100&to=200&offset=-60",
+		"?from=1793528100000&to=1793528160000", "?from=abc&to=200",
 	} {
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+invalid, nil))

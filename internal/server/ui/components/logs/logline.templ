@@ -85,11 +85,12 @@ templ OobSwapLogLines(renderedRows []string) {
 	</div>
 }
 
-templ SharedLogMenu() {
+templ SharedLogMenu(timeRange string) {
 	// Live rows are shared across languages; their label belongs to this page.
 	<span id="log-line-actions-label" class="sr-only">{ i18n.T(ctx, "logs.line_actions") }</span>
 	<div
 		id="shared-log-menu"
+		data-range={ timeRange }
 		class="hidden fixed z-9999 w-48 p-1 bg-popover rounded-lg border text-popover-foreground text-sm shadow-lg"
 		hx-target:inherited="body"
 		hx-swap:inherited="innerHTML"

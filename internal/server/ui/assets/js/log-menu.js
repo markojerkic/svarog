@@ -4,12 +4,6 @@
   let currentInstanceId = null;
   let menu = null;
 
-  function includeRange(target, source) {
-    for (const key of ["from", "to", "offset", "fromAt", "toAt"]) {
-      if (source.has(key)) target.set(key, source.get(key));
-    }
-  }
-
   function contextURL() {
     const url = new URL(window.location.pathname, window.location.origin);
     url.searchParams.set("logLine", currentLogId);
@@ -67,7 +61,8 @@
 
     const query = new URLSearchParams(window.location.search);
     const context = contextURL();
-    includeRange(context.searchParams, query);
+    const range = new URLSearchParams(menu.dataset.range);
+    for (const [key, value] of range) context.searchParams.set(key, value);
     const search = query.get("search")?.trim();
     if (search) {
       context.searchParams.set("returnSearch", search);
@@ -78,7 +73,7 @@
     menu.querySelector("#log-context-link").href = context.href;
 
     const filterURL = new URL(window.location.pathname, window.location.origin);
-    includeRange(filterURL.searchParams, query);
+    filterURL.search = range.toString();
     if (search) filterURL.searchParams.set("search", search);
     filterURL.searchParams.set("instance", currentInstanceId);
     menu.querySelector("#filter-instance-link").href = filterURL.href;

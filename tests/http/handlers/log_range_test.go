@@ -4,8 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/markojerkic/svarog/internal/server/http/handlers"
 	"github.com/stretchr/testify/require"
+
+	"github.com/markojerkic/svarog/internal/server/http/handlers"
 )
 
 func TestParseLogRange(t *testing.T) {
@@ -16,8 +17,8 @@ func TestParseLogRange(t *testing.T) {
 
 	swapped, err := handlers.ParseLogRange("2026-11-05", "2026-11-02", 0)
 	require.NoError(t, err, "a reversed range is still a valid selection")
-	require.Equal(t, "2026-11-02", swapped.FromDate, "reversed dates are stored in calendar order")
-	require.Equal(t, "2026-11-05", swapped.ToDate, "the later date remains the inclusive end day")
+	require.Equal(t, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), swapped.From, "reversed dates are stored in calendar order")
+	require.Equal(t, time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC), swapped.To, "the later date remains the inclusive end day")
 
 	_, err = handlers.ParseLogRange("yesterday", "2026-11-02", 0)
 	require.Error(t, err, "a non-ISO date is rejected")

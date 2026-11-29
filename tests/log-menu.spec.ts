@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const menuHTML = `
   <button data-log-menu-trigger data-log-id="42" data-log-content="message" data-instance-id="api 01 &amp; backup">Log actions</button>
-  <div id="shared-log-menu" class="hidden" hx-target:inherited="body" hx-swap:inherited="innerHTML" hx-sync:inherited="body:replace">
+  <div id="shared-log-menu" data-range="from=1793487600&amp;to=1793660400" class="hidden" hx-target:inherited="body" hx-swap:inherited="innerHTML" hx-sync:inherited="body:replace">
     <button onclick="logMenu.copyLogLink()">Copy link</button>
     <a id="log-context-link" href="">Open context</a>
     <a id="filter-instance-link" href="">Show only logs of this instance</a>
@@ -33,8 +33,8 @@ test.beforeEach(async ({ page }) => {
 
 test("log menu navigation uses HTMX to replace the complete view", async ({ page }) => {
   await page.getByRole("button", { name: "Log actions", exact: true }).click();
-  const expectedURL = `${baseURL}?from=2026-11-01&to=2026-11-02&offset=-60&search=error+%26+timeout&instance=api+01+%26+backup`;
-  const contextWithFilters = `${contextURL}&from=2026-11-01&to=2026-11-02&offset=-60&returnSearch=error+%26+timeout&returnInstance=api+01+%26+backup`;
+  const expectedURL = `${baseURL}?from=1793487600&to=1793660400&search=error+%26+timeout&instance=api+01+%26+backup`;
+  const contextWithFilters = `${contextURL}&from=1793487600&to=1793660400&returnSearch=error+%26+timeout&returnInstance=api+01+%26+backup`;
   const requestPromise = page.waitForRequest(expectedURL);
   await page.getByRole("link", { name: "Show only logs of this instance" }).click();
   const request = await requestPromise;
@@ -62,7 +62,7 @@ test("log menu preserves search for filtering and copies context for the selecte
   await page.getByRole("button", { name: "Log actions", exact: true }).click();
   await expect(page.getByRole("link", { name: "Show only logs of this instance" })).toHaveAttribute(
     "href",
-    `${baseURL}?from=2026-11-01&to=2026-11-02&offset=-60&search=error+%26+timeout&instance=api+01+%26+backup`,
+    `${baseURL}?from=1793487600&to=1793660400&search=error+%26+timeout&instance=api+01+%26+backup`,
   );
   await page.getByRole("button", { name: "Copy link", exact: true }).click();
   await expect(page.locator("#shared-log-menu")).toBeHidden();
@@ -76,6 +76,7 @@ test("log menu uses the current DOM after an HTMX-style body replacement", async
   await page.evaluate((html) => {
     history.replaceState(null, "", "/logs/project/client?logLine=42&cursorTime=123");
     document.body.innerHTML = html;
+    document.querySelector("#shared-log-menu")!.removeAttribute("data-range");
     document.querySelector("[data-log-menu-trigger]")!.setAttribute("data-log-id", "84");
   }, menuHTML);
   await page.getByRole("button", { name: "Log actions", exact: true }).click();

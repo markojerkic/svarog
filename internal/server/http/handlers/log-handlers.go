@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -11,8 +12,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
+
 	"github.com/markojerkic/svarog/internal/lib/logsearch"
 	"github.com/markojerkic/svarog/internal/lib/projects"
+	"github.com/markojerkic/svarog/internal/lib/unixtime"
 	"github.com/markojerkic/svarog/internal/server/http/htmx"
 	"github.com/markojerkic/svarog/internal/server/http/middleware"
 	"github.com/markojerkic/svarog/internal/server/i18n"
@@ -112,22 +115,22 @@ func (params LogsByClientBinding) logRange() (*pages.LogRange, error) {
 	if params.From == "" && params.To == "" {
 		return nil, nil
 	}
-	from, to := params.From, params.To
-	if from == "" {
-		from = to
+	// Older calendar links use inclusive ISO dates and one fixed offset.
+	first := cmp.Or(params.From, params.To)
+	if _, err := time.Parse(time.DateOnly, first); err == nil {
+		offset := 0
+		if params.Offset != nil {
+			offset = *params.Offset
+		}
+		parsed, err := ParseLogRange(first, cmp.Or(params.To, first), offset)
+		return &parsed, err
 	}
-	if to == "" {
-		to = from
+	from, fromErr := unixtime.Parse(params.From)
+	to, toErr := unixtime.Parse(params.To)
+	if params.Offset != nil || fromErr != nil || toErr != nil || !from.Before(to) {
+		return nil, fmt.Errorf("invalid Unix time range")
 	}
-	offset := 0
-	if params.Offset != nil {
-		offset = *params.Offset
-	}
-	parsed, err := ParseLogRange(from, to, offset)
-	if err != nil {
-		return nil, err
-	}
-	return &parsed, nil
+	return &pages.LogRange{TimeRange: logstore.TimeRange{From: from, To: to}}, nil
 }
 
 // ParseLogTimeRange accepts an absolute, half-open interval.
@@ -157,14 +160,10 @@ func ParseLogRange(fromDate, toDate string, offsetMin int) (pages.LogRange, erro
 	}
 	if toDay.Before(fromDay) {
 		fromDay, toDay = toDay, fromDay
-		fromDate, toDate = toDate, fromDate
 	}
 	offset := time.Duration(offsetMin) * time.Minute
 	return pages.LogRange{
 		TimeRange: logstore.TimeRange{From: fromDay.Add(offset), To: toDay.AddDate(0, 0, 1).Add(offset)},
-		FromDate:  fromDate,
-		ToDate:    toDate,
-		Offset:    offsetMin,
 	}, nil
 }
 

@@ -124,7 +124,7 @@ templ archiveClearRange(p ArchiveSearchProps, update bool) {
 }
 
 templ archiveRangePicker(id, formID, label string) {
-	@logRangePopover(id, label, popover.AlignStart, button.SizeSm) {
+	@logRangePopover(id, filterText(label), popover.AlignStart, button.SizeSm) {
 		@logRangePresets()
 		<details class="text-sm">
 			<summary class="cursor-pointer">{ i18n.T(ctx, "logs.precise_range") }</summary>
@@ -139,23 +139,23 @@ templ archiveRangePicker(id, formID, label string) {
 				</label>
 			</div>
 		</details>
-		@logRangeCalendar(id+"-calendar", "", "")
+		@logRangeCalendar(id+"-calendar")
 		@button.Button(button.Props{Type: button.TypeButton, Form: formID, Size: button.SizeSm, Class: "self-end", Attributes: templ.Attributes{"data-archive-range-done": true}}) {
 			{ i18n.T(ctx, "logs.apply_dates") }
 		}
 	}
 }
 
-func (p ArchiveSearchProps) filterLabels(ctx context.Context) []string {
-	var labels []string
+func (p ArchiveSearchProps) filterLabels(ctx context.Context) []templ.Component {
+	var labels []templ.Component
 	if p.Text != "" {
-		labels = append(labels, p.Text)
+		labels = append(labels, filterText(p.Text))
 	}
 	if p.FromUnix != "" {
-		labels = append(labels, i18n.T(ctx, "logs.date_range"))
+		labels = append(labels, localRangeLabel(p.FromUnix, p.ToUnix))
 	}
 	if p.Instance != nil {
-		labels = append(labels, logInstanceLabel(ctx, *p.Instance))
+		labels = append(labels, filterText(logInstanceLabel(ctx, *p.Instance)))
 	}
 	return labels
 }

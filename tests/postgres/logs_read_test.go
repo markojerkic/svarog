@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
 	"github.com/markojerkic/svarog/internal/lib/projects"
 	"github.com/markojerkic/svarog/internal/server/logstore"
 	"github.com/markojerkic/svarog/internal/server/ui/pages"
 	"github.com/markojerkic/svarog/tests/testutils"
-	"github.com/stretchr/testify/require"
 )
 
 func TestReadLogs(t *testing.T) {
@@ -187,9 +188,9 @@ func TestReadLogs(t *testing.T) {
 		page := mustPage(t, ctx, logs, logstore.PageQuery{Scope: scope, Limit: 10, Range: &inside})
 		require.Equal(t, []string{"newest", "instance-api", "tie-high", "tie-low", "older"}, messages(page.Rows), "a UTC day includes every log written on that day")
 		props := pages.LogsPageProps{ProjectId: project.ID.String(), ClientId: apiID.String(), Range: &pages.LogRange{
-			TimeRange: inside, FromDate: "2026-10-14", ToDate: "2026-10-14",
+			TimeRange: inside,
 		}}
-		require.Contains(t, props.ToPath(nil, nil, "", ""), "from=2026-10-14", "pagination must keep the selected range")
+		require.Contains(t, props.ToPath(nil, nil, "", ""), "from="+strconv.FormatInt(start.Unix(), 10), "pagination must keep the selected range")
 
 		outside := logstore.TimeRange{From: inside.To, To: inside.To.AddDate(0, 0, 1)}
 		empty := mustPage(t, ctx, logs, logstore.PageQuery{Scope: scope, Limit: 10, Range: &outside})
