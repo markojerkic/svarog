@@ -11,6 +11,7 @@ import (
 	svarogauth "github.com/markojerkic/svarog/internal/lib/auth"
 	"github.com/markojerkic/svarog/internal/lib/projects"
 	"github.com/markojerkic/svarog/internal/server/logstore"
+	"github.com/markojerkic/svarog/internal/server/performance"
 )
 
 type tools struct {
@@ -18,6 +19,7 @@ type tools struct {
 	users        Users
 	projects     Projects
 	logs         LogReader
+	metrics      performance.Reader
 	archives     Archives
 	archiveLinks ArchiveLinks
 }
@@ -61,6 +63,15 @@ func registerTools(server *mcp.Server, t *tools) {
 			"A page can be empty when the previous page ended exactly at the last line.",
 		Annotations: readOnly(),
 	}, t.getLogPage)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:  "get_performance",
+		Title: "Get ingestion performance",
+		Description: "Summarize ingestion across all projects and server replicas. Requires the administrator role. " +
+			"Returns throughput, batch and write statistics, peak JetStream backlog and estimated latency percentiles " +
+			"from JetStream storage to successful database write. Missing samples are excluded from rates. " +
+			"If there are no samples in the window, the summary is omitted.",
+		Annotations: readOnly(),
+	}, t.getPerformance)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:  "list_archives",
 		Title: "List log archives",

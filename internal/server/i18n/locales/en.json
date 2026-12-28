@@ -437,7 +437,7 @@
   "oauth.consent_title": { "other": "Allow access?" },
   "oauth.consent_description": { "other": "{{.Client}} wants to access Svarog as {{.User}}." },
   "oauth.consent_permission": {
-    "other": "It will be able to read the projects and logs you have access to."
+    "other": "It will be able to read the projects and logs you have access to. If you are an administrator, it can also read system-wide ingestion metrics."
   },
   "oauth.consent_application_id": { "other": "Application ID" },
   "oauth.consent_redirect": { "other": "Redirects to" },

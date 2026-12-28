@@ -8,6 +8,15 @@ import (
 	"github.com/markojerkic/svarog/internal/persistence/postgres/sqlc"
 )
 
+const DefaultRange = "15m"
+
+var ErrInvalidRange = errors.New("range must be 5m, 15m, 1h, 24h or 7d and fit within the configured metrics retention period")
+
+type Reader interface {
+	Retention() time.Duration
+	History(ctx context.Context, span, step time.Duration) (History, error)
+}
+
 type Point struct {
 	Stats
 	Seconds int64
@@ -23,6 +32,31 @@ type History struct {
 
 func (m *Monitor) Retention() time.Duration {
 	return time.Duration(m.retentionDays) * 24 * time.Hour
+}
+
+// ReadRange keeps the dashboard and MCP on the same time windows and resolution.
+func ReadRange(ctx context.Context, reader Reader, key string) (History, error) {
+	var span, step time.Duration
+	switch key {
+	case "5m":
+		span, step = 5*time.Minute, Interval
+	case "", DefaultRange:
+		span, step = 15*time.Minute, Interval
+	case "1h":
+		span, step = time.Hour, Interval
+	case "24h":
+		span, step = 24*time.Hour, 5*time.Minute
+	case "7d":
+		span, step = 7*24*time.Hour, 30*time.Minute
+	default:
+		return History{}, ErrInvalidRange
+	}
+	if span > reader.Retention() {
+		return History{}, ErrInvalidRange
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return reader.History(ctx, span, step)
 }
 
 // History combines histogram counts before computing percentiles. Replicas

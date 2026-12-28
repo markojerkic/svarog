@@ -455,7 +455,7 @@
     "other": "{{.Client}} traži pristup Svarogu kao korisnik {{.User}}."
   },
   "oauth.consent_permission": {
-    "other": "Moći će čitati projekte i logove kojima imate pristup."
+    "other": "Moći će čitati projekte i logove kojima imate pristup. Ako ste administrator, moći će čitati i metrike prihvata logova za cijeli sustav."
   },
   "oauth.consent_application_id": { "other": "ID aplikacije" },
   "oauth.consent_redirect": { "other": "Preusmjerava na" },

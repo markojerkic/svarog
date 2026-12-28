@@ -35,7 +35,7 @@ type HttpServer struct {
 	archiveSchedulerEnabled bool
 	natsCredentialService   *serverauth.NatsCredentialService
 	liveLogs                *live.Logs
-	metrics                 *performance.Monitor
+	metrics                 performance.Reader
 	oauth                   *oauth.Service
 	archiveLinks            *archivelink.Signer
 
@@ -51,7 +51,7 @@ type HttpServerOptions struct {
 	ArchiveSchedulerEnabled bool
 	NatsCredentialService   *serverauth.NatsCredentialService
 	LiveLogs                *live.Logs
-	Metrics                 *performance.Monitor
+	Metrics                 performance.Reader
 	// OAuth enables the MCP endpoint and its authorization server when non-nil.
 	OAuth *oauth.Service
 	// ArchiveLinks signs the archive download links issued by MCP tools.
@@ -115,6 +115,7 @@ func (self *HttpServer) registerMCP(e *echo.Echo, privateApi *echo.Group) {
 		Users:        self.authService,
 		Projects:     self.projectsService,
 		Logs:         self.logReader,
+		Metrics:      self.metrics,
 		Archives:     self.archiver,
 		ArchiveLinks: self.archiveLinks,
 	})))

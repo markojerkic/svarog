@@ -3,8 +3,6 @@ package mcpserver_test
 import (
 	"context"
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/markojerkic/svarog/internal/lib/archive"
 	"github.com/markojerkic/svarog/internal/lib/auth"
-	"github.com/markojerkic/svarog/internal/lib/oauth"
 	"github.com/markojerkic/svarog/internal/server/mcpserver"
 )
 
@@ -28,18 +25,6 @@ type archiveSearchStub struct {
 	search      func(archive.Scope, archive.SearchQuery) (archive.SearchResult, error)
 }
 
-func (s archiveSearchStub) VerifyAccessToken(context.Context, string) (oauth.AccessToken, error) {
-	return oauth.AccessToken{UserID: s.user.ID, Scopes: []string{oauth.ScopeLogsRead}, ExpiresAt: time.Now().Add(time.Hour)}, nil
-}
-
-func (s archiveSearchStub) GetUserByID(context.Context, string) (auth.User, error) {
-	return s.user, nil
-}
-
-func (s archiveSearchStub) UserHasAccessToProject(_ context.Context, userID, projectID string) (bool, error) {
-	return !s.denyProject && userID == s.user.ID.String() && projectID == s.scope.ProjectID.String(), nil
-}
-
 func (s archiveSearchStub) ClientBelongsToProject(_ context.Context, projectID, clientID string) (bool, error) {
 	return projectID == s.scope.ProjectID.String() && clientID == s.scope.ClientID.String(), nil
 }
@@ -50,22 +35,11 @@ func (s archiveSearchStub) Search(_ context.Context, scope archive.Scope, query 
 
 func archiveSearchCaller(t *testing.T, s archiveSearchStub) func(map[string]any) *mcp.CallToolResult {
 	t.Helper()
-	handler := mcpserver.NewHandler(mcpserver.Options{Tokens: s, Users: s, Projects: s, Archives: s})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("Authorization", "Bearer test")
-		handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: server.URL, DisableStandaloneSSE: true}, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { session.Close() })
-	return func(args map[string]any) *mcp.CallToolResult {
-		t.Helper()
-		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "search_archived_logs", Arguments: args})
-		require.NoError(t, err)
-		return result
+	access := accessStub{user: s.user}
+	if !s.denyProject {
+		access.projectID = s.scope.ProjectID
 	}
+	return toolCaller(t, "search_archived_logs", mcpserver.Options{Tokens: access, Users: access, Projects: s, Archives: s})
 }
 
 func TestSearchArchivedLogs(t *testing.T) {
