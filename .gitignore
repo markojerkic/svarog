@@ -1,4 +1,6 @@
 build
+/live.csv
+/publish.csv
 **/*_templ.go
 **/*_templ.txt
 **/tmp/

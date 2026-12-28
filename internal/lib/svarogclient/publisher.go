@@ -15,16 +15,16 @@ import (
 )
 
 const (
-	connectTimeout         = 2 * time.Second
-	publishTimeout         = 5 * time.Second
-	maxPendingPublications = 32
-	maxPendingBytes        = 4 << 20
+	connectTimeout  = 2 * time.Second
+	publishTimeout  = 5 * time.Second
+	maxPendingBytes = 4 << 20
 	// JetStream's stream max_msg_size rejection cannot succeed on retry.
 	jsErrMessageTooLarge jetstream.ErrorCode = 10054
 )
 
 type publication struct {
-	payload []byte
+	queuedEntry
+	started time.Time
 	id      string
 	future  jetstream.PubAckFuture
 	err     error // immediate send failure, or an already observed future error
@@ -32,6 +32,12 @@ type publication struct {
 
 func (p *publication) send(js jetstream.JetStream, topic string) {
 	p.future, p.err = js.PublishAsync(topic, p.payload, jetstream.WithMsgID(p.id), jetstream.WithRetryAttempts(0))
+}
+
+func (c *Client) confirmed(p *publication) {
+	if c.onPublishAck != nil {
+		c.onPublishAck(p.sequence, p.started, time.Now())
+	}
 }
 
 type publisher struct {
@@ -72,17 +78,17 @@ func (c *Client) publish() error {
 	var p publisher
 	defer p.close()
 	queue := c.queue
-	window := make([]publication, 0, maxPendingPublications)
+	window := make([]publication, 0, c.maxPending)
 	var pendingBytes int
 	for queue != nil || len(window) != 0 {
 		if err := c.ctx.Err(); err != nil {
 			return err
 		}
 
-		var input <-chan []byte
+		var input <-chan queuedEntry
 		// Reserve room for the largest possible entry before removing one
 		// from the queue, so there is no extra payload waiting off-queue.
-		if len(window) < maxPendingPublications && pendingBytes+logevent.MaxPayloadBytes <= maxPendingBytes {
+		if len(window) < c.maxPending && pendingBytes+logevent.MaxPayloadBytes <= maxPendingBytes {
 			input = queue
 		}
 		var ack <-chan *jetstream.PubAck
@@ -96,19 +102,20 @@ func (c *Client) publish() error {
 		case <-c.ctx.Done():
 			return c.ctx.Err()
 		case <-ack:
+			c.confirmed(&window[0])
 			pendingBytes -= len(window[0].payload)
 			window = slices.Delete(window, 0, 1)
 		case err := <-failed:
 			window[0].future, window[0].err = nil, err
 			retry = true
-		case payload, ok := <-input:
+		case queued, ok := <-input:
 			if !ok {
 				queue = nil
 				continue
 			}
 			if c.dropWhenFull {
 				c.admission.Lock()
-				c.queuedBytes -= len(payload)
+				c.queuedBytes -= len(queued.payload)
 				c.admission.Unlock()
 			}
 			if p.nc == nil {
@@ -116,11 +123,14 @@ func (c *Client) publish() error {
 					return err
 				}
 			}
-			key := logevent.MessageKey(c.config.Topic, payload)
-			entry := publication{payload: payload, id: hex.EncodeToString(key[:])}
+			key := logevent.MessageKey(c.config.Topic, queued.payload)
+			entry := publication{queuedEntry: queued, id: hex.EncodeToString(key[:])}
+			if c.onPublishAck != nil {
+				entry.started = time.Now()
+			}
 			entry.send(p.js, c.config.Topic)
 			window = append(window, entry)
-			pendingBytes += len(payload)
+			pendingBytes += len(queued.payload)
 			retry = entry.err != nil
 		}
 		if retry {
@@ -147,6 +157,7 @@ func (c *Client) retry(p *publisher, window []publication) error {
 				case <-c.ctx.Done():
 					return c.ctx.Err()
 				case <-entry.future.Ok():
+					c.confirmed(&entry)
 					continue
 				case err = <-entry.future.Err():
 				}
@@ -221,7 +232,7 @@ func (c *Client) connect() (*nats.Conn, jetstream.JetStream, error) {
 		}
 		nc, err := nats.Connect(c.config.GetNatsUrl(), options...)
 		if err == nil {
-			js, err := jetstream.New(nc, jetstream.WithPublishAsyncMaxPending(maxPendingPublications), jetstream.WithPublishAsyncTimeout(publishTimeout))
+			js, err := jetstream.New(nc, jetstream.WithPublishAsyncMaxPending(c.maxPending), jetstream.WithPublishAsyncTimeout(publishTimeout))
 			if err != nil {
 				nc.Close()
 				return nil, nil, fmt.Errorf("initialize JetStream: %w", err)

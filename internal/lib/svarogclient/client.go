@@ -27,6 +27,9 @@ const (
 	DefaultDropQueueCapacity = 1024
 	// MaxDropQueueCapacity also bounds the channel allocation when entries are small.
 	MaxDropQueueCapacity = 65_536
+	// DefaultMaxPending is the number of publications awaiting broker confirmation.
+	DefaultMaxPending = 32
+	MaxPendingLimit   = 1024
 )
 
 var (
@@ -52,6 +55,18 @@ type Options struct {
 	// DropQueueCapacity enables best-effort delivery with this many queue slots
 	// and a fixed 16 MiB encoded payload budget. Zero uses the blocking 16-slot queue.
 	DropQueueCapacity int
+	// MaxPending limits unconfirmed publishes. Zero uses DefaultMaxPending.
+	// The separate 4 MiB limit still applies.
+	MaxPending int
+	// OnPublishAck runs on the publisher goroutine once per confirmed entry.
+	// The first attempt and observed acknowledgement include any retries.
+	// The callback must return promptly and must not call back into the client.
+	OnPublishAck func(sequence int, published, acknowledged time.Time)
+}
+
+type queuedEntry struct {
+	payload  []byte
+	sequence int
 }
 
 type Client struct {
@@ -60,8 +75,10 @@ type Client struct {
 	instanceID   string
 	logger       *slog.Logger
 	dropWhenFull bool
+	maxPending   int
+	onPublishAck func(int, time.Time, time.Time)
 
-	queue    chan []byte
+	queue    chan queuedEntry
 	stopping chan struct{}
 	done     chan struct{}
 	ctx      context.Context
@@ -83,6 +100,12 @@ type Client struct {
 // New validates local configuration and starts a background publisher. It does
 // not wait for the broker: unavailable connections retry while the queue fills.
 func New(options Options) (*Client, error) {
+	if options.MaxPending < 0 || options.MaxPending > MaxPendingLimit {
+		return nil, fmt.Errorf("max pending must be between 0 and %d", MaxPendingLimit)
+	}
+	if options.MaxPending == 0 {
+		options.MaxPending = DefaultMaxPending
+	}
 	capacity := options.DropQueueCapacity
 	if capacity < 0 || capacity > MaxDropQueueCapacity {
 		return nil, fmt.Errorf("drop queue capacity must be between 0 and %d", MaxDropQueueCapacity)
@@ -138,7 +161,9 @@ func New(options Options) (*Client, error) {
 		instanceID:   instanceID,
 		logger:       logger,
 		dropWhenFull: options.DropQueueCapacity > 0,
-		queue:        make(chan []byte, capacity),
+		maxPending:   options.MaxPending,
+		onPublishAck: options.OnPublishAck,
+		queue:        make(chan queuedEntry, capacity),
 		stopping:     make(chan struct{}),
 		done:         make(chan struct{}),
 		ctx:          ctx,
@@ -222,7 +247,7 @@ func (c *Client) accept(entry Entry) (bool, error) {
 	select {
 	case <-c.stopping:
 		return false, errors.Join(ErrClosed, c.result())
-	case c.queue <- payload:
+	case c.queue <- queuedEntry{payload: payload, sequence: c.sequence}:
 		if c.dropWhenFull {
 			c.queuedBytes += len(payload)
 		}

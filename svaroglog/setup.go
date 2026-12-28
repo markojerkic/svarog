@@ -72,6 +72,8 @@ func Setup(lifetime context.Context, options ...Option) (func() error, error) {
 		ConnectionString:  config.connectionString,
 		InstanceID:        config.instanceID,
 		DropQueueCapacity: config.dropQueueCapacity,
+		MaxPending:        config.maxPending,
+		OnPublishAck:      config.onPublishAck,
 	})
 	if err != nil {
 		return nil, err

@@ -55,14 +55,16 @@ application with signal handling.
 
 ## Options
 
-| Option                      | Default                                 | Effect                                                                                                                   |
-| --------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `WithConnectionString(url)` | `SVAROG_CONN_STRING`                    | Connection URL.                                                                                                          |
-| `WithInstanceID(name)`      | `SVAROG_INSTANCE_ID`, then the hostname | Instance name attached to the logs.                                                                                      |
-| `WithLevel(level)`          | `slog.LevelInfo`                        | Minimum level forwarded to Svarog. The console level is set separately through its handler.                              |
-| `WithConsole(handler)`      | INFO text handler on stderr             | Local console output; `nil` disables it. Do not pass the initial `slog.Default().Handler()`, which can cause a log loop. |
-| `WithDropQueueCapacity(n)`  | `1024`                                  | Best-effort queue size, from 1 to 65536. `0` selects a blocking 16-slot queue.                                           |
-| `WithDrainTimeout(d)`       | 5 seconds                               | Deadline for draining queued logs during shutdown.                                                                       |
+| Option                      | Default                                 | Effect                                                                                                                          |
+| --------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `WithConnectionString(url)` | `SVAROG_CONN_STRING`                    | Connection URL.                                                                                                                 |
+| `WithInstanceID(name)`      | `SVAROG_INSTANCE_ID`, then the hostname | Instance name attached to the logs.                                                                                             |
+| `WithLevel(level)`          | `slog.LevelInfo`                        | Minimum level forwarded to Svarog. The console level is set separately through its handler.                                     |
+| `WithConsole(handler)`      | INFO text handler on stderr             | Local console output; `nil` disables it. Do not pass the initial `slog.Default().Handler()`, which can cause a log loop.        |
+| `WithDropQueueCapacity(n)`  | `1024`                                  | Best-effort queue size, from 1 to 65536. `0` selects a blocking 16-slot queue.                                                  |
+| `WithMaxPending(n)`         | `32`                                    | Limit simultaneous unconfirmed publishes to 1–1024. `0` selects the default. The 4 MiB publication budget still applies.        |
+| `WithPublishAck(fn)`        | Disabled                                | Observe sequence, first publish time and observed broker confirmation time. The callback must return promptly and must not log. |
+| `WithDrainTimeout(d)`       | 5 seconds                               | Deadline for draining queued logs during shutdown.                                                                              |
 
 ## Queueing
 

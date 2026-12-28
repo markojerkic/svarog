@@ -217,9 +217,10 @@ func TestSharedClientDelivery(t *testing.T) {
 	t.Run("the window applies backpressure and shutdown waits for every acknowledgement", func(t *testing.T) {
 		connectionURL, stream, subject := broker.stream(t, jetstream.StreamConfig{NoAck: true})
 		subscription := broker.observePublications(t, subject)
-		client := newClient(t, connectionURL)
+		const limit = 64
+		client := newClientWithOptions(t, connectionURL, svarogclient.Options{MaxPending: limit})
 
-		window := make([]*nats.Msg, 32)
+		window := make([]*nats.Msg, limit)
 		for i := range window {
 			require.NoError(t, client.Enqueue(svarogclient.Entry{Message: "in flight"}), "admit each record in the publication window")
 			window[i] = nextPublication(t, subscription)
@@ -273,7 +274,14 @@ func TestSharedClientDelivery(t *testing.T) {
 	t.Run("lost acknowledgements retry only unconfirmed entries in order", func(t *testing.T) {
 		connectionURL, stream, subject := broker.stream(t, jetstream.StreamConfig{NoAck: true})
 		subscription := broker.observePublications(t, subject)
-		client := newClient(t, connectionURL)
+		var confirmations []int
+		client := newClientWithOptions(t, connectionURL, svarogclient.Options{
+			OnPublishAck: func(sequence int, published, acknowledged time.Time) {
+				if !published.IsZero() && !acknowledged.Before(published) {
+					confirmations = append(confirmations, sequence)
+				}
+			},
+		})
 		// Retry diagnostics must stay local even while global logging uses this client.
 		installLogger(t, client)
 
@@ -301,6 +309,7 @@ func TestSharedClientDelivery(t *testing.T) {
 			require.Equal(t, original.Header.Get(jetstream.MsgIDHeader), retried.Header.Get(jetstream.MsgIDHeader), "a lost acknowledgement must preserve event identity")
 		}
 		shutdownClient(t, client)
+		require.ElementsMatch(t, []int{0, 1, 2}, confirmations, "report each confirmation exactly once, including retries")
 		_, err = subscription.NextMsg(100 * time.Millisecond)
 		require.ErrorIs(t, err, nats.ErrTimeout, "the already acknowledged entry and retry diagnostics must not be published")
 		info, err = stream.Info(broker.ctx)
@@ -474,7 +483,10 @@ func TestLoggingSetupLifecycle(t *testing.T) {
 		slog.SetLogLoggerLevel(slog.LevelWarn)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		closeLogging, err := svaroglog.Setup(ctx, svaroglog.WithInstanceID("setup-instance"), svaroglog.WithLevel(slog.LevelDebug), svaroglog.WithConsole(nil))
+		var confirmations []int
+		closeLogging, err := svaroglog.Setup(ctx, svaroglog.WithInstanceID("setup-instance"),
+			svaroglog.WithLevel(slog.LevelDebug), svaroglog.WithConsole(nil), svaroglog.WithMaxPending(1),
+			svaroglog.WithPublishAck(func(seq int, _, _ time.Time) { confirmations = append(confirmations, seq) }))
 		require.NoError(t, err, "environment configuration must be sufficient to install the logging integration")
 		t.Cleanup(func() { _ = closeLogging() })
 
@@ -491,6 +503,7 @@ func TestLoggingSetupLifecycle(t *testing.T) {
 		}, 5*time.Second, 10*time.Millisecond, "context cancellation must independently drain and restore even a derived global logger")
 		require.NoError(t, closeLogging(), "the already-canceled lifetime must not be reused as the drain deadline")
 		require.NoError(t, closeLogging(), "repeated cleanup must preserve successful completion")
+		require.Equal(t, []int{0, 1}, confirmations, "both logging APIs must report their broker confirmations")
 		require.Equal(t, output, log.Writer(), "cleanup must restore the previous standard log destination")
 		require.Equal(t, flags, log.Flags(), "cleanup must restore the previous standard log flags")
 		require.Equal(t, prefix, log.Prefix(), "cleanup must restore the previous standard log prefix")
@@ -763,7 +776,15 @@ func (b clientBroker) acknowledge(t *testing.T, stream jetstream.Stream, msg *na
 
 func newClient(t *testing.T, connectionURL string) *svarogclient.Client {
 	t.Helper()
-	client, err := svarogclient.New(svarogclient.Options{ConnectionString: connectionURL, InstanceID: "integration", Diagnostics: io.Discard})
+	return newClientWithOptions(t, connectionURL, svarogclient.Options{})
+}
+
+func newClientWithOptions(t *testing.T, connectionURL string, opts svarogclient.Options) *svarogclient.Client {
+	t.Helper()
+	opts.ConnectionString = connectionURL
+	opts.InstanceID = "integration"
+	opts.Diagnostics = io.Discard
+	client, err := svarogclient.New(opts)
 	require.NoError(t, err, "valid local configuration must create a client without depending on broker availability")
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

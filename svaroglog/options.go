@@ -16,6 +16,8 @@ type setupConfig struct {
 	console           slog.Handler
 	drainTimeout      time.Duration
 	dropQueueCapacity int
+	maxPending        int
+	onPublishAck      func(int, time.Time, time.Time)
 }
 
 // WithConnectionString overrides SVAROG_CONN_STRING.
@@ -33,6 +35,25 @@ func WithConnectionString(value string) Option {
 func WithDropQueueCapacity(capacity int) Option {
 	return func(config *setupConfig) error {
 		config.dropQueueCapacity = capacity
+		return nil
+	}
+}
+
+// WithMaxPending limits simultaneous unconfirmed JetStream publications.
+// The default is 32 (also selected by zero). The maximum is 1024.
+func WithMaxPending(n int) Option {
+	return func(config *setupConfig) error {
+		config.maxPending = n
+		return nil
+	}
+}
+
+// WithPublishAck observes each broker confirmation on the publisher goroutine.
+// The timestamps span the first publish attempt to the observed confirmation,
+// including retries. The callback must return promptly and must not log.
+func WithPublishAck(observe func(sequence int, published, acknowledged time.Time)) Option {
+	return func(config *setupConfig) error {
+		config.onPublishAck = observe
 		return nil
 	}
 }
