@@ -39,7 +39,7 @@ func TestIngestionMetricsHistoryAndRetention(t *testing.T) {
 		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM svarog_metrics.ingest`).Scan(&count))
 		require.Equal(t, want, count, "pruning must be bounded and preserve current data")
 	}
-	h, err := monitor.History(ctx, 15*time.Minute, performance.Interval)
+	h, err := performance.ReadRange(ctx, monitor, performance.Range{Preset: "15m"})
 	require.NoError(t, err)
 	require.EqualValues(t, 101, h.Total.Inserted)
 	require.EqualValues(t, 1, h.Total.Failures)
@@ -51,15 +51,25 @@ func TestIngestionMetricsHistoryAndRetention(t *testing.T) {
 	require.Equal(t, 5.0, p95, "merge the underlying observations before computing percentiles")
 
 	earlier := sqlc.InsertIngestMetricsParams{
-		IntervalEnd: end.Add(-7 * time.Hour), Replica: uuid.New(),
+		IntervalEnd: end.Add(-7*time.Hour - performance.Interval), Replica: uuid.New(),
 		Inserted: fast.Inserted, Batches: 1, BatchRows: fast.Inserted,
 		LatencyCounts: fast.Latency[:], MaxLatencyUs: fast.MaxLatencyUS,
 	}
 	queries := sqlc.New(pool)
 	require.NoError(t, queries.InsertIngestMetrics(ctx, earlier))
 	require.NoError(t, queries.InsertIngestMetrics(ctx, earlier), "an uncertain write can be retried")
-	day, err := monitor.History(ctx, 24*time.Hour, 5*time.Minute)
+	day, err := performance.ReadRange(ctx, monitor, performance.Range{Preset: "24h"})
 	require.NoError(t, err)
 	require.EqualValues(t, 200, day.Total.Inserted, "include older query windows exactly once")
 	require.EqualValues(t, 20, day.Total.Seconds)
+
+	// The earlier sample ends exactly at the lower bound. The two replicas
+	// at the upper bound share the final, partial chart interval.
+	r := performance.Range{From: earlier.IntervalEnd, To: end}
+	fixed, err := performance.ReadRange(ctx, monitor, r)
+	require.NoError(t, err)
+	require.EqualValues(t, 101, fixed.Total.Inserted)
+	require.EqualValues(t, 10, fixed.Total.Seconds)
+	require.Equal(t, r.To.UTC(), fixed.IntervalEnd(len(fixed.Points)-1))
+	require.EqualValues(t, 101, fixed.Points[len(fixed.Points)-1].Inserted)
 }

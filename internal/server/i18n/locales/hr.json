@@ -41,6 +41,10 @@
   "nav.performance": { "other": "Performanse" },
   "performance.scope": { "other": "Svi projekti i instance poslužitelja" },
   "performance.period": { "other": "Razdoblje" },
+  "performance.custom": { "other": "Od – do" },
+  "performance.invalid_range": {
+    "other": "Odaberite početak i kraj unutar razdoblja čuvanja podataka. Kraj mora biti nakon početka i u prošlosti. Možete odabrati najviše 7 dana."
+  },
   "performance.wait": { "other": "Čeka se prvi uzorak. Mjerenja se bilježe svakih 10 sekundi." },
   "performance.updated": { "other": "Zadnji uzorak" },
   "performance.stale": { "other": "Nema novih uzoraka" },

@@ -12,8 +12,10 @@ import (
 )
 
 type getPerformanceInput struct {
-	Range         string `json:"range,omitempty" jsonschema:"recent time window: 5m, 15m (default), 1h, 24h or 7d, subject to server retention"`
-	IncludeSeries bool   `json:"include_series,omitempty" jsonschema:"also return the individual dashboard intervals, oldest first"`
+	Range         string    `json:"range,omitempty" jsonschema:"recent time window: 5m, 15m (default), 1h, 24h or 7d; omit when using from and to"`
+	From          time.Time `json:"from,omitempty" jsonschema:"exclusive lower bound on 10-second sample end times, RFC 3339 with timezone; requires to"`
+	To            time.Time `json:"to,omitempty" jsonschema:"inclusive upper bound on sample end times, RFC 3339 with timezone; choose up to 7 days within retention"`
+	IncludeSeries bool      `json:"include_series,omitempty" jsonschema:"also return the individual dashboard intervals, oldest first"`
 }
 
 type getPerformanceOutput struct {
@@ -53,7 +55,9 @@ func (t *tools) getPerformance(ctx context.Context, request *mcp.CallToolRequest
 	if t.metrics == nil {
 		return nil, getPerformanceOutput{}, errors.New("performance metrics are unavailable on this server")
 	}
-	h, err := performance.ReadRange(ctx, t.metrics, input.Range)
+	h, err := performance.ReadRange(ctx, t.metrics, performance.Range{
+		Preset: input.Range, From: input.From, To: input.To,
+	})
 	if errors.Is(err, performance.ErrInvalidRange) {
 		return nil, getPerformanceOutput{}, err
 	}
@@ -61,8 +65,8 @@ func (t *tools) getPerformance(ctx context.Context, request *mcp.CallToolRequest
 		return nil, getPerformanceOutput{}, toolFailure(ctx, "read ingestion metrics", err)
 	}
 	out := getPerformanceOutput{
-		From:          h.From.Format(time.RFC3339),
-		Until:         h.Until.Format(time.RFC3339),
+		From:          h.From.Format(time.RFC3339Nano),
+		Until:         h.Until.Format(time.RFC3339Nano),
 		RetentionDays: int(t.metrics.Retention() / (24 * time.Hour)),
 	}
 	if h.Total.Seconds == 0 {
@@ -78,7 +82,7 @@ func (t *tools) getPerformance(ctx context.Context, request *mcp.CallToolRequest
 				continue
 			}
 			stats := summarizePerformance(p)
-			stats.IntervalEnd = h.From.Add(time.Duration(i+1) * h.Step).Format(time.RFC3339)
+			stats.IntervalEnd = h.IntervalEnd(i).Format(time.RFC3339Nano)
 			out.Series = append(out.Series, stats)
 		}
 	}

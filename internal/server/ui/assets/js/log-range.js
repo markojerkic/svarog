@@ -191,9 +191,12 @@ function populateLogRangePicker(popup, range) {
   const last = lastDay && new Date(isoDate(lastDay) + "T00:00");
   window.templ.calendar.setMonth(calendar, first || new Date());
   window.templ.calendar.setSelected(calendar, first ? { from: first, to: last } : undefined);
-  const times = popup.querySelector("[data-log-time-from]").form;
-  times.elements.from.value = range.get("from") || (from ? unixMillis(from) : "");
-  times.elements.to.value = range.get("to") || (to ? unixMillis(to) : "");
+  populateTimeInputs(popup.querySelector("[data-log-time-from]").form, from, to);
+}
+
+function populateTimeInputs(times, from, to) {
+  times.elements.from.value = from ? unixMillis(from) : "";
+  times.elements.to.value = to ? unixMillis(to) : "";
   times.querySelector("[data-log-time-from]").value = from ? localDateTime(from) : "";
   times.querySelector("[data-log-time-to]").value = to ? localDateTime(to) : "";
 }
@@ -336,6 +339,19 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("popover-open-change", (event) => {
   if (!event.detail.open) return;
+  const performanceForm = event.target.querySelector("#performance-range-form");
+  if (performanceForm) {
+    // Use the last chart refresh, leaving edits alone while the picker is open.
+    const bounds = document.querySelector("[data-performance-from]")?.dataset;
+    if (bounds) {
+      populateTimeInputs(
+        performanceForm,
+        fromMillis(bounds.performanceFrom),
+        fromMillis(bounds.performanceTo),
+      );
+    }
+    return;
+  }
   const picker = event.target.querySelector("#log-range, #log-search-range");
   if (picker) {
     const inSearch = picker.id === "log-search-range";
@@ -440,7 +456,8 @@ document.addEventListener(
       }
       return;
     }
-    if (!form.matches("#log-time-range-form, #log-search-time-range-form")) return;
+    if (!form.matches("#log-time-range-form, #log-search-time-range-form, #performance-range-form"))
+      return;
     const preset = form.dataset.rangePreset;
     const toInput = form.querySelector("[data-log-time-to]");
     let from, to;
@@ -455,7 +472,9 @@ document.addEventListener(
     }
     if (!from || !to || !(Number(from) < Number(to))) {
       event.preventDefault();
-      toInput.closest("details").open = true;
+      event.stopPropagation();
+      const details = toInput.closest("details");
+      if (details) details.open = true;
       toInput.setCustomValidity(window.svarogI18n("logs.invalid_range", "Invalid time range"));
       toInput.reportValidity();
       // A bad custom range should not prevent selecting a preset.

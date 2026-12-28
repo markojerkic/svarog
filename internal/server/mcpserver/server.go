@@ -29,7 +29,7 @@ get_log_context takes a link (or IDs) and returns the surrounding lines of the s
 Results list lines from oldest to newest. For unarchived lines, pass older_cursor or newer_cursor to get_log_page to move through history.
 Archive tools are for administrators only. Use search_archived_logs to search completed archives by time range. Its rows have ZIP entry and line locations instead of log links. Pass its older_cursor back to search_archived_logs with the same filters for the next older page.
 Use list_archives for archive metadata and get_archive_download_link when the ZIP itself is needed.
-Administrators can use get_performance directly for ingestion metrics across all projects and replicas. Set include_series to true to inspect changes over time.`
+Administrators can use get_performance directly for ingestion metrics across all projects and replicas. Use a recent range or an RFC 3339 from/to pair. Set include_series to true to inspect changes over time.`
 
 const (
 	Path                 = "/mcp"

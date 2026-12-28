@@ -5,7 +5,10 @@ import "time"
 import "github.com/markojerkic/svarog/internal/server/i18n"
 import "github.com/markojerkic/svarog/internal/server/performance"
 import "github.com/markojerkic/svarog/internal/server/ui/pages"
+import "github.com/markojerkic/svarog/internal/server/ui/components/button"
 import "github.com/markojerkic/svarog/internal/server/ui/components/icon"
+import "github.com/markojerkic/svarog/internal/server/ui/components/input"
+import "github.com/markojerkic/svarog/internal/server/ui/components/popover"
 
 templ PerformancePage(h performance.History, selected string, retention time.Duration) {
 	@pages.AdminLayout(pages.AdminLayoutProps{Title: i18n.T(ctx, "nav.performance"), CurrentPath: "/admin/performance"}) {
@@ -15,31 +18,70 @@ templ PerformancePage(h performance.History, selected string, retention time.Dur
 					<h1 class="text-2xl font-semibold tracking-tight">{ i18n.T(ctx, "nav.performance") }</h1>
 					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "performance.scope") }</p>
 				</div>
-				<nav class="inline-flex rounded-lg bg-muted p-1 text-sm" aria-label={ i18n.T(ctx, "performance.period") }>
+				<nav class="inline-flex flex-wrap items-center rounded-lg bg-muted p-1 text-sm" aria-label={ i18n.T(ctx, "performance.period") }>
 					for _, key := range []string{"5m", "15m", "1h", "24h", "7d"} {
 						if key != "7d" || retention >= 7*24*time.Hour {
 							<a
 								href={ "/admin/performance?range=" + key }
-								class="rounded-md px-3 py-1 text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
+								class="rounded-md px-2 py-1 text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm sm:px-3"
 								if key == selected {
 									aria-current="page"
 								}
 							>{ key }</a>
 						}
 					}
+					@performanceRangePicker(selected == "")
 				</nav>
 			</div>
 			<section
 				id="performance-charts"
 				class="tabular-nums"
-				hx-get={ "/admin/performance?fragment=1&range=" + selected }
-				hx-trigger={ fmt.Sprintf("every %ds", int(min(h.Step, 5*time.Minute)/time.Second)) }
-				hx-swap="innerHTML"
+				if selected != "" {
+					hx-get={ "/admin/performance?fragment=1&range=" + selected }
+					hx-trigger={ fmt.Sprintf("every %ds", int(min(h.Step, 5*time.Minute)/time.Second)) }
+					hx-swap="innerHTML"
+				}
 			>
-				@PerformanceCharts(h)
+				@PerformanceCharts(h, selected != "")
 			</section>
 			<p class="text-xs text-muted-foreground">{ i18n.Format(ctx, i18n.Message{ID: "performance.retention", Data: map[string]any{"Days": int(retention.Hours()/24)}}) }</p>
 		</div>
+	}
+}
+
+templ performanceRangePicker(active bool) {
+	@popover.Popover(popover.Props{ID: "performance-range"}) {
+		<button
+			{ popover.Trigger(ctx)... }
+			class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm sm:px-3"
+			if active {
+				aria-current="page"
+			}
+		>
+			@icon.Calendar(icon.Props{Class: "size-3.5"})
+			{ i18n.T(ctx, "performance.custom") }
+		</button>
+		@popover.Content(popover.ContentProps{Align: popover.AlignEnd, Class: "w-80 max-w-[calc(100vw-2rem)]"}) {
+			<form id="performance-range-form" method="get" action="/admin/performance" class="flex flex-col gap-3 text-sm">
+				@popover.Title() {
+					{ i18n.T(ctx, "logs.precise_range") }
+				}
+				<input type="hidden" name="unit" value="ms"/>
+				<input type="hidden" name="from"/>
+				<input type="hidden" name="to"/>
+				<label class="space-y-1">
+					{ i18n.T(ctx, "logs.time_from") }
+					@input.Input(input.Props{Type: "datetime-local", Required: true, Attributes: templ.Attributes{"step": "0.001", "data-log-time-from": true}})
+				</label>
+				<label class="space-y-1">
+					{ i18n.T(ctx, "logs.time_to") }
+					@input.Input(input.Props{Type: "datetime-local", Required: true, Attributes: templ.Attributes{"step": "0.001", "data-log-time-to": true}})
+				</label>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Class: "self-end"}) {
+					{ i18n.T(ctx, "logs.apply_range") }
+				}
+			</form>
+		}
 	}
 }
 
@@ -50,17 +92,26 @@ templ metric(label, value string) {
 	</div>
 }
 
-templ PerformanceCharts(h performance.History) {
-	if h.Latest.IsZero() {
+templ PerformanceCharts(h performance.History, live bool) {
+	if !h.From.IsZero() {
+		<span hidden data-performance-from={ fmt.Sprint(h.From.UnixMilli()) } data-performance-to={ fmt.Sprint(h.Until.UnixMilli()) }></span>
+	}
+	if h.From.IsZero() {
+		<p role="alert" class="text-sm text-destructive">{ i18n.T(ctx, "performance.invalid_range") }</p>
+	} else if h.Latest.IsZero() {
 		<div class="flex items-center justify-center gap-2 rounded-lg border p-12 text-sm text-muted-foreground" role="status">
 			@icon.Clock(icon.Props{Class: "size-4"})
-			{ i18n.T(ctx, "performance.wait") }
+			if live {
+				{ i18n.T(ctx, "performance.wait") }
+			} else {
+				{ i18n.T(ctx, "performance.no_data") }
+			}
 		</div>
 	} else {
 		<div class="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs text-muted-foreground">
-			<span>{ h.From.Format("2006-01-02 15:04") } – { h.Until.Format("2006-01-02 15:04") } UTC</span>
+			<span>{ h.From.Format("2006-01-02 15:04:05.999") } – { h.Until.Format("2006-01-02 15:04:05.999") } UTC</span>
 			<span class="inline-flex items-center gap-1.5">
-				if h.Until.Sub(h.Latest) > 2*performance.Interval {
+				if live && h.Until.Sub(h.Latest) > 2*performance.Interval {
 					<span class="text-amber-700">{ i18n.T(ctx, "performance.stale") } ·</span>
 				}
 				{ i18n.T(ctx, "performance.updated") } { h.Latest.Format("15:04:05") } UTC
@@ -105,7 +156,7 @@ templ chart(h performance.History, title, help, unit string, lines []series) {
 					<span>{ performanceNumber(ctx, scale/2) }</span>
 					<span>0</span>
 				</div>
-				<svg role="img" aria-label={ title } viewBox={ fmt.Sprintf("0 -3 %d 106", len(h.Points)) } preserveAspectRatio="none" class="h-28 w-full">
+				<svg role="img" aria-label={ title } viewBox={ fmt.Sprintf("0 -3 %g 106", float64(h.Until.Sub(h.From))/float64(h.Step)) } preserveAspectRatio="none" class="h-28 w-full">
 					for _, y := range []string{"0","50","100"} {
 						<line x1="0" x2="100%" y1={ y } y2={ y } stroke="var(--border)" vector-effect="non-scaling-stroke"></line>
 					}

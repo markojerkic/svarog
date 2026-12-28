@@ -3,6 +3,7 @@ package performance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/markojerkic/svarog/internal/persistence/postgres/sqlc"
@@ -10,11 +11,16 @@ import (
 
 const DefaultRange = "15m"
 
-var ErrInvalidRange = errors.New("range must be 5m, 15m, 1h, 24h or 7d and fit within the configured metrics retention period")
+var ErrInvalidRange = errors.New("invalid performance range")
+
+type Range struct {
+	Preset   string
+	From, To time.Time
+}
 
 type Reader interface {
 	Retention() time.Duration
-	History(ctx context.Context, span, step time.Duration) (History, error)
+	History(ctx context.Context, from, until time.Time, step time.Duration) (History, error)
 }
 
 type Point struct {
@@ -30,44 +36,69 @@ type History struct {
 	Total               Point
 }
 
+// IntervalEnd clips the last chart interval to the requested end time.
+func (h *History) IntervalEnd(i int) time.Time {
+	return h.From.Add(min(time.Duration(i+1)*h.Step, h.Until.Sub(h.From)))
+}
+
 func (m *Monitor) Retention() time.Duration {
 	return time.Duration(m.retentionDays) * 24 * time.Hour
 }
 
 // ReadRange keeps the dashboard and MCP on the same time windows and resolution.
-func ReadRange(ctx context.Context, reader Reader, key string) (History, error) {
-	var span, step time.Duration
-	switch key {
-	case "5m":
-		span, step = 5*time.Minute, Interval
-	case "", DefaultRange:
-		span, step = 15*time.Minute, Interval
-	case "1h":
-		span, step = time.Hour, Interval
-	case "24h":
-		span, step = 24*time.Hour, 5*time.Minute
-	case "7d":
-		span, step = 7*24*time.Hour, 30*time.Minute
-	default:
-		return History{}, ErrInvalidRange
+func ReadRange(ctx context.Context, reader Reader, r Range) (History, error) {
+	now := time.Now().UTC()
+	from, until := r.From.UTC(), r.To.UTC()
+	if from.IsZero() && until.IsZero() {
+		var span time.Duration
+		switch r.Preset {
+		case "5m":
+			span = 5 * time.Minute
+		case "", DefaultRange:
+			span = 15 * time.Minute
+		case "1h":
+			span = time.Hour
+		case "24h":
+			span = 24 * time.Hour
+		case "7d":
+			span = 7 * 24 * time.Hour
+		default:
+			return History{}, fmt.Errorf("%w: use 5m, 15m, 1h, 24h or 7d", ErrInvalidRange)
+		}
+		until = now.Truncate(Interval)
+		from = until.Add(-span)
+	} else if r.Preset != "" || from.IsZero() || until.IsZero() || !from.Before(until) {
+		return History{}, fmt.Errorf("%w: supply both from and to, with from earlier than to, and omit range", ErrInvalidRange)
 	}
-	if span > reader.Retention() {
-		return History{}, ErrInvalidRange
+	span := until.Sub(from)
+	retention := reader.Retention()
+	if from.Before(now.Truncate(Interval).Add(-retention)) || until.After(now) || span > min(retention, 7*24*time.Hour) {
+		return History{}, fmt.Errorf("%w: choose up to 7 days within retained history (retention: %d hours), ending no later than now", ErrInvalidRange, retention/time.Hour)
+	}
+	step := Interval
+	switch {
+	case span > 24*time.Hour:
+		step = 30 * time.Minute
+	case span > 6*time.Hour:
+		step = 5 * time.Minute
+	case span > time.Hour:
+		step = time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return reader.History(ctx, span, step)
+	return reader.History(ctx, from, until, step)
 }
 
 // History combines histogram counts before computing percentiles. Replicas
 // process disjoint batches, but sample the same consumer backlog. For each
 // chart interval use its highest observed backlog and count wall time once.
-func (m *Monitor) History(ctx context.Context, span, step time.Duration) (History, error) {
-	if step < Interval || step%Interval != 0 || span < step || span%step != 0 || span/step > 360 || span > m.Retention() {
-		return History{}, errors.New("invalid performance history interval")
+// A sample represents a complete 10-second measurement ending in (from, until].
+func (m *Monitor) History(ctx context.Context, from, until time.Time, step time.Duration) (History, error) {
+	span := until.Sub(from)
+	if step < Interval || step%Interval != 0 || span <= 0 || span > m.Retention() || (span-1)/step >= 360 {
+		return History{}, ErrInvalidRange
 	}
-	until := time.Now().UTC().Truncate(Interval)
-	h := History{From: until.Add(-span), Until: until, Step: step, Points: make([]Point, span/step)}
+	h := History{From: from, Until: until, Step: step, Points: make([]Point, 1+(span-1)/step)}
 	// sqlc materializes each result slice. Read up to 2,160 samples per
 	// replica at a time, keeping all replicas of an interval together.
 	for after := h.From; after.Before(until); {

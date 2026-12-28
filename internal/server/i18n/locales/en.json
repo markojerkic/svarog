@@ -43,6 +43,10 @@
   "nav.performance": { "other": "Performance" },
   "performance.scope": { "other": "All projects and server instances" },
   "performance.period": { "other": "Time range" },
+  "performance.custom": { "other": "Custom" },
+  "performance.invalid_range": {
+    "other": "Choose a start and end time within the retention period. The end must follow the start and be in the past. Select up to 7 days."
+  },
   "performance.wait": { "other": "Waiting for the first 10-second sample." },
   "performance.updated": { "other": "Last sample" },
   "performance.stale": { "other": "No recent samples" },
