@@ -26,6 +26,7 @@ import (
 	"github.com/markojerkic/svarog/internal/server/ingest"
 	"github.com/markojerkic/svarog/internal/server/live"
 	"github.com/markojerkic/svarog/internal/server/logstore"
+	"github.com/markojerkic/svarog/internal/server/performance"
 	"github.com/markojerkic/svarog/svaroglog"
 )
 
@@ -119,6 +120,12 @@ func (a *App) Run() (runErr error) {
 		return errors.New("a NATS broker is required")
 	}
 	env := a.config
+	if env.IngestBatchWait <= 0 {
+		return errors.New("INGEST_BATCH_WAIT must be positive")
+	}
+	if env.MetricsRetentionDays < 1 || env.MetricsRetentionDays > 365 {
+		return errors.New("METRICS_RETENTION_DAYS must be between 1 and 365")
+	}
 
 	if err := migrations.Up(context.Background(), env.PostgresURL); err != nil {
 		return fmt.Errorf("apply PostgreSQL migrations: %w", err)
@@ -219,10 +226,11 @@ func (a *App) Run() (runErr error) {
 		return fmt.Errorf("initialize PostgreSQL admin user: %w", err)
 	}
 
+	metrics := performance.New(postgresPool, env.MetricsRetentionDays)
 	startupCtx, startupCancel := context.WithTimeout(signals, 30*time.Second)
 	ingestService, err := ingest.Open(startupCtx, ingest.Options{
-		Connection: natsConn, Pool: postgresPool, Writer: logStore, Live: liveLogs,
-		StreamMaxBytes: env.IngestStreamMaxBytes, AckWait: env.IngestAckWait,
+		Connection: natsConn, Pool: postgresPool, Writer: logStore, Live: liveLogs, Metrics: metrics,
+		StreamMaxBytes: env.IngestStreamMaxBytes, AckWait: env.IngestAckWait, BatchWait: env.IngestBatchWait,
 		AllowRetentionMigration: env.IngestAllowRetentionMigration,
 	})
 	startupCancel()
@@ -241,6 +249,7 @@ func (a *App) Run() (runErr error) {
 			ArchiveSchedulerEnabled: env.ArchiveSchedulerEnabled && archiveStore != nil,
 			NatsCredentialService:   natsCredService,
 			LiveLogs:                liveLogs,
+			Metrics:                 metrics,
 			OAuth:                   oauthService,
 			ArchiveLinks:            archiveLinks,
 		})
@@ -251,6 +260,7 @@ func (a *App) Run() (runErr error) {
 	ingestDone := make(chan error, 1)
 	go func() { ingestDone <- ingestService.Run(ctx) }()
 	var background sync.WaitGroup
+	background.Go(func() { metrics.Run(ctx, ingestService.Backlog) })
 	if archiveStore == nil {
 		slog.Info("Archive storage not configured; archive scheduler not started")
 	} else if !env.ArchiveSchedulerEnabled {

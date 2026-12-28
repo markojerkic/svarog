@@ -23,6 +23,8 @@ type Config struct {
 	ArchiveSchedulerEnabled       bool          `env:"ARCHIVE_SCHEDULER_ENABLED" envDefault:"true"`
 	IngestStreamMaxBytes          int64         `env:"INGEST_STREAM_MAX_BYTES" envDefault:"0"`
 	IngestAckWait                 time.Duration `env:"INGEST_ACK_WAIT" envDefault:"60s"`
+	IngestBatchWait               time.Duration `env:"INGEST_BATCH_WAIT" envDefault:"2s"`
+	MetricsRetentionDays          int           `env:"METRICS_RETENTION_DAYS" envDefault:"7"`
 	IngestAllowRetentionMigration bool          `env:"INGEST_ALLOW_RETENTION_MIGRATION" envDefault:"false"`
 
 	ArchiveS3Bucket          string `env:"ARCHIVE_S3_BUCKET"`

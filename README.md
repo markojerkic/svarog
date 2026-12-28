@@ -176,7 +176,8 @@ Compose files, not the server itself.
 | `SVAROG_NATS_PORT`                 | `4222`                    | `4223`                        | Host port for NATS clients.                                             |
 
 Both Compose files set the [required settings](#required-settings) and forward
-`PUBLIC_URL`, `LOG_LEVEL`, `ARCHIVE_SCHEDULER_ENABLED` and the
+`PUBLIC_URL`, `LOG_LEVEL`, `INGEST_BATCH_WAIT`, `METRICS_RETENTION_DAYS`,
+`ARCHIVE_SCHEDULER_ENABLED` and the
 [self-logging](#server-self-logging) variables to the server. Disk archives are
 stored in a named volume. To use any other [server setting](#configuration),
 such as S3 archive storage, add it to the `svarog` service's `environment`.
@@ -328,6 +329,8 @@ These settings apply only to the embedded image.
 | ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `INGEST_STREAM_MAX_BYTES`          | `0`     | Size limit of the JetStream `LOGS` stream in bytes. `0` keeps the existing limit or sets 1 GiB for a new stream.                           |
 | `INGEST_ACK_WAIT`                  | `60s`   | How long JetStream waits for an acknowledgement before a delivery is eligible for retry.                                                   |
+| `INGEST_BATCH_WAIT`                | `2s`    | Time budget for filling an ingestion batch after the first pull returns. Minimum `50ms`. Full batches are written earlier.                 |
+| `METRICS_RETENTION_DAYS`           | `7`     | Keep 10-second ingestion samples for 1–365 days. Use the same value on all replicas.                                                       |
 | `INGEST_ALLOW_RETENTION_MIGRATION` | `false` | Allow migrating a legacy log stream's retention policy. Back up the stream and consumer state and stop all old writers before enabling it. |
 
 ### Other settings

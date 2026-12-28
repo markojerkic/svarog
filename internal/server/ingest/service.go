@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/markojerkic/svarog/internal/lib/natsconn"
+	"github.com/markojerkic/svarog/internal/server/performance"
 )
 
 // Service owns every fetched message until commit/ACK, rejection or shutdown.
@@ -21,7 +22,9 @@ type Service struct {
 	consumer   jetstream.Consumer
 	writer     Writer
 	live       Live
+	metrics    *performance.Monitor
 	ackWait    time.Duration
+	batchWait  time.Duration
 	stop       chan struct{}
 	done       chan struct{}
 	mu         sync.Mutex
@@ -45,16 +48,31 @@ func Open(ctx context.Context, opts Options) (*Service, error) {
 	if opts.AckWait < 30*time.Millisecond || opts.StreamMaxBytes < 0 {
 		return nil, errors.New("ingest AckWait must be at least 30ms and StreamMaxBytes must not be negative")
 	}
+	if opts.BatchWait == 0 {
+		opts.BatchWait = defaultBatchWait
+	}
+	if opts.BatchWait < minFetchWait {
+		return nil, fmt.Errorf("INGEST_BATCH_WAIT must be at least %s", minFetchWait)
+	}
 	consumer, err := prepareBroker(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		connection: opts.Connection, consumer: consumer,
-		writer: opts.Writer, live: opts.Live, ackWait: opts.AckWait,
+		writer: opts.Writer, live: opts.Live, metrics: opts.Metrics,
+		ackWait: opts.AckWait, batchWait: opts.BatchWait,
 		stop: make(chan struct{}), done: make(chan struct{}),
 		pending: make(map[*pendingLog]struct{}), rejected: make(map[rejectReason]uint64),
 	}, nil
+}
+
+func (s *Service) Backlog(ctx context.Context) (int64, error) {
+	info, err := s.consumer.Info(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return int64(info.NumPending) + int64(info.NumAckPending), nil
 }
 
 // Run is called once. Canceling ctx is a hard stop; use Shutdown to drain first.
@@ -102,7 +120,7 @@ func (s *Service) run(ctx context.Context) error {
 		}
 		wait := fetchWait
 		if len(batch) > 0 {
-			remaining := time.Until(started.Add(batchWait))
+			remaining := time.Until(started.Add(s.batchWait))
 			if remaining < minFetchWait {
 				if err := flush(); err != nil {
 					return err
@@ -142,7 +160,7 @@ func (s *Service) run(ctx context.Context) error {
 			}
 			batch = append(batch, p)
 			bytes += p.wireBytes
-			if len(batch) >= maxBatchRows || bytes >= maxBatchBytes || time.Since(started) >= batchWait {
+			if len(batch) >= maxBatchRows || bytes >= maxBatchBytes || time.Since(started) >= s.batchWait {
 				if err := flush(); err != nil {
 					return err
 				}

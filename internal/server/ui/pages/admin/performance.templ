@@ -1,0 +1,126 @@
+package admin
+
+import "fmt"
+import "time"
+import "github.com/markojerkic/svarog/internal/server/i18n"
+import "github.com/markojerkic/svarog/internal/server/performance"
+import "github.com/markojerkic/svarog/internal/server/ui/pages"
+import "github.com/markojerkic/svarog/internal/server/ui/components/icon"
+
+templ PerformancePage(h performance.History, selected string, retention time.Duration) {
+	@pages.AdminLayout(pages.AdminLayoutProps{Title: i18n.T(ctx, "nav.performance"), CurrentPath: "/admin/performance"}) {
+		<div class="mx-auto w-full max-w-6xl space-y-5">
+			<div class="flex flex-wrap items-center justify-between gap-4">
+				<div class="space-y-1">
+					<h1 class="text-2xl font-semibold tracking-tight">{ i18n.T(ctx, "nav.performance") }</h1>
+					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "performance.scope") }</p>
+				</div>
+				<nav class="inline-flex rounded-lg bg-muted p-1 text-sm" aria-label={ i18n.T(ctx, "performance.period") }>
+					for _, key := range []string{"5m", "15m", "1h", "24h", "7d"} {
+						if key != "7d" || retention >= 7*24*time.Hour {
+							<a
+								href={ "/admin/performance?range=" + key }
+								class="rounded-md px-3 py-1 text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
+								if key == selected {
+									aria-current="page"
+								}
+							>{ key }</a>
+						}
+					}
+				</nav>
+			</div>
+			<section
+				id="performance-charts"
+				class="tabular-nums"
+				hx-get={ "/admin/performance?fragment=1&range=" + selected }
+				hx-trigger={ fmt.Sprintf("every %ds", int(min(h.Step, 5*time.Minute)/time.Second)) }
+				hx-swap="innerHTML"
+			>
+				@PerformanceCharts(h)
+			</section>
+			<p class="text-xs text-muted-foreground">{ i18n.Format(ctx, i18n.Message{ID: "performance.retention", Data: map[string]any{"Days": int(retention.Hours()/24)}}) }</p>
+		</div>
+	}
+}
+
+templ metric(label, value string) {
+	<div class="space-y-1">
+		<dt class="text-xs text-muted-foreground">{ label }</dt>
+		<dd class="text-xl font-semibold tracking-tight">{ value }</dd>
+	</div>
+}
+
+templ PerformanceCharts(h performance.History) {
+	if h.Latest.IsZero() {
+		<div class="flex items-center justify-center gap-2 rounded-lg border p-12 text-sm text-muted-foreground" role="status">
+			@icon.Clock(icon.Props{Class: "size-4"})
+			{ i18n.T(ctx, "performance.wait") }
+		</div>
+	} else {
+		<div class="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs text-muted-foreground">
+			<span>{ h.From.Format("2006-01-02 15:04") } – { h.Until.Format("2006-01-02 15:04") } UTC</span>
+			<span class="inline-flex items-center gap-1.5">
+				if h.Until.Sub(h.Latest) > 2*performance.Interval {
+					<span class="text-amber-700">{ i18n.T(ctx, "performance.stale") } ·</span>
+				}
+				{ i18n.T(ctx, "performance.updated") } { h.Latest.Format("15:04:05") } UTC
+			</span>
+		</div>
+		<dl class="grid grid-cols-2 gap-4 border-y bg-muted/40 px-4 py-3 md:grid-cols-4">
+			@metric(i18n.T(ctx, "performance.stored"), fmt.Sprint(h.Total.Inserted))
+			@metric(i18n.T(ctx, "performance.write"), average(ctx, h.Total.WriteUS, 1000*h.Total.Batches, " ms"))
+			@metric(i18n.T(ctx, "performance.batch"), average(ctx, h.Total.BatchRows, h.Total.Batches, ""))
+			@metric(i18n.T(ctx, "performance.failed"), fmt.Sprint(h.Total.Failures))
+		</dl>
+		@chart(h, i18n.T(ctx, "performance.rate"), "", " /s", []series{{i18n.T(ctx, "performance.average"), "#007d70", throughput}})
+		@chart(h, i18n.T(ctx, "performance.latency"), i18n.T(ctx, "performance.latency_help"), " ms", []series{latency(50, "#007d70"), latency(95, "#5652bd"), latency(99, "#b45309")})
+		@chart(h, i18n.T(ctx, "performance.backlog"), i18n.T(ctx, "performance.backlog_help"), "", []series{{i18n.T(ctx, "performance.peak"), "#5652bd", backlog}})
+	}
+}
+
+templ chart(h performance.History, title, help, unit string, lines []series) {
+	{{ scale := chartScale(h.Points, lines) }}
+	<figure class="border-b py-4">
+		<figcaption class="flex flex-wrap items-baseline justify-between gap-2">
+			<h2 class="text-sm font-semibold">{ title }</h2>
+			<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+				for _, line := range lines {
+					if n, ok := line.value(&h.Total); ok {
+						<span class="inline-flex items-center gap-1.5">
+							<svg width="12" height="3" aria-hidden="true"><rect width="12" height="3" fill={ line.color }></rect></svg>
+							<span class="text-muted-foreground">{ line.label }</span>
+							<strong>{ performanceNumber(ctx,n) + unit }</strong>
+						</span>
+					}
+				}
+			</div>
+		</figcaption>
+		if help != "" {
+			<p class="mt-1 text-xs text-muted-foreground">{ help }</p>
+		}
+		if scale > 0 {
+			<div class="mt-4 grid grid-cols-[3.5rem_1fr] gap-x-3 gap-y-2 text-[11px] text-muted-foreground">
+				<div class="flex flex-col justify-between text-right leading-none">
+					<span>{ performanceNumber(ctx, scale) }</span>
+					<span>{ performanceNumber(ctx, scale/2) }</span>
+					<span>0</span>
+				</div>
+				<svg role="img" aria-label={ title } viewBox={ fmt.Sprintf("0 -3 %d 106", len(h.Points)) } preserveAspectRatio="none" class="h-28 w-full">
+					for _, y := range []string{"0","50","100"} {
+						<line x1="0" x2="100%" y1={ y } y2={ y } stroke="var(--border)" vector-effect="non-scaling-stroke"></line>
+					}
+					for _, line := range lines {
+						<path d={ chartPath(h.Points, line, scale) } fill="none" stroke={ line.color } stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+					}
+				</svg>
+				<div class="col-start-2 flex justify-between">
+					for i := range 5 {
+						<span class={ templ.KV("hidden sm:inline", i%2 == 1) }>{ tickLabel(h,i) }</span>
+					}
+				</div>
+			</div>
+		} else {
+			<p class="py-8 text-center text-sm text-muted-foreground">{ i18n.T(ctx,"performance.no_data") }</p>
+		}
+	</figure>
+}

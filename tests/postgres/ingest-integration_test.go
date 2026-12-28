@@ -212,6 +212,24 @@ func TestPostgresClientsIngestIntoPostgresLogs(t *testing.T) {
 }
 
 func TestIngestCommitLifecycle(t *testing.T) {
+	t.Run("the configured batching window flushes a partial batch", func(t *testing.T) {
+		env := newIngestFixture(t)
+		opts := env.options
+		opts.BatchWait = time.Millisecond
+		_, err := ingest.Open(env.ctx, opts)
+		require.ErrorContains(t, err, "INGEST_BATCH_WAIT")
+
+		opts.BatchWait = 100 * time.Millisecond
+		runIngest(t, env.ctx, opts)
+		publishIngestEvent(t, env, "single event")
+		// Allow for the initial pull and DB round trip, but not the default 2s window.
+		require.Eventually(t, func() bool {
+			var stored bool
+			err := env.pool.QueryRow(env.ctx, "SELECT EXISTS (SELECT 1 FROM logs WHERE message = 'single event')").Scan(&stored)
+			return err == nil && stored
+		}, 1500*time.Millisecond, 25*time.Millisecond)
+	})
+
 	t.Run("retry stays unacknowledged and heartbeats protect work from another replica", func(t *testing.T) {
 		env := newIngestFixture(t)
 		entered, release := make(chan struct{}), make(chan struct{})

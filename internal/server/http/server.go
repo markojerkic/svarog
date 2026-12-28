@@ -18,6 +18,7 @@ import (
 	customMiddleware "github.com/markojerkic/svarog/internal/server/http/middleware"
 	"github.com/markojerkic/svarog/internal/server/live"
 	"github.com/markojerkic/svarog/internal/server/mcpserver"
+	"github.com/markojerkic/svarog/internal/server/performance"
 )
 
 type LogReader interface {
@@ -34,6 +35,7 @@ type HttpServer struct {
 	archiveSchedulerEnabled bool
 	natsCredentialService   *serverauth.NatsCredentialService
 	liveLogs                *live.Logs
+	metrics                 *performance.Monitor
 	oauth                   *oauth.Service
 	archiveLinks            *archivelink.Signer
 
@@ -49,6 +51,7 @@ type HttpServerOptions struct {
 	ArchiveSchedulerEnabled bool
 	NatsCredentialService   *serverauth.NatsCredentialService
 	LiveLogs                *live.Logs
+	Metrics                 *performance.Monitor
 	// OAuth enables the MCP endpoint and its authorization server when non-nil.
 	OAuth *oauth.Service
 	// ArchiveLinks signs the archive download links issued by MCP tools.
@@ -82,6 +85,7 @@ func (self *HttpServer) Start() error {
 	handlers.NewLogsRouter(self.logReader, self.authService, self.projectsService, privateApi)
 	handlers.NewArchiveRouter(self.archiver, self.archiveSchedulerEnabled, self.authService, self.projectsService, privateApi)
 	handlers.NewAuthRouter(self.authService, self.projectsService, adminApi)
+	handlers.RegisterPerformance(adminApi, self.metrics)
 	handlers.RegisterLogout(self.authService, privateApi)
 	handlers.RegisterPasswordReset(self.authService, privateApi)
 	handlers.RegisterLogin(self.authService, publicApi)
@@ -137,6 +141,7 @@ func NewServer(options HttpServerOptions) *HttpServer {
 		archiveSchedulerEnabled: options.ArchiveSchedulerEnabled,
 		natsCredentialService:   options.NatsCredentialService,
 		liveLogs:                options.LiveLogs,
+		metrics:                 options.Metrics,
 		oauth:                   options.OAuth,
 		archiveLinks:            options.ArchiveLinks,
 	}

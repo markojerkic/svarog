@@ -160,6 +160,16 @@ templ adminShell(props AdminLayoutProps) {
 										<span>{ i18n.T(ctx, "nav.users") }</span>
 									}
 								}
+								@sidebar.MenuItem() {
+									@sidebar.MenuButton(sidebar.MenuButtonProps{
+										Href:     "/admin/performance",
+										Tooltip:  i18n.T(ctx, "nav.performance"),
+										IsActive: isActivePath(props.CurrentPath, "/admin/performance"),
+									}) {
+										@icon.Activity(icon.Props{Class: "size-4"})
+										<span>{ i18n.T(ctx, "nav.performance") }</span>
+									}
+								}
 							}
 						}
 					}

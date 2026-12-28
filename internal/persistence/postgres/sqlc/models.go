@@ -96,6 +96,30 @@ type Session struct {
 	ExpiresAt  time.Time
 }
 
+// One 10-second ingestion summary per server process, across all projects and clients.
+type SvarogMetricsIngest struct {
+	// End of the 10-second interval. Replicas use the same time boundaries.
+	IntervalEnd time.Time
+	// Random UUID assigned at server startup. A restart creates a new UUID.
+	Replica uuid.UUID
+	// Logs confirmed as newly inserted, excluding duplicates and rejected clients.
+	Inserted int64
+	// Successful calls to the database writer during this interval.
+	Batches int64
+	// Total input rows in successful batches, including duplicates and rejections. Divide by batches for mean batch size.
+	BatchRows int64
+	// Total microseconds spent in successful writer calls, excluding batch fill time. Divide by batches for mean write time.
+	WriteUs int64
+	// Failed writer attempts. A batch can fail several times and still be stored on retry.
+	Failures int64
+	// Non-cumulative histogram of JetStream storage to confirmed insert latency. Bounds in internal/server/performance/metrics.go; last bucket is overflow. Missing or negative durations are excluded.
+	LatencyCounts []int64
+	// Largest valid latency in microseconds. Zero when there are no latency observations.
+	MaxLatencyUs int64
+	// Shared JetStream consumer messages awaiting delivery or acknowledgement at sampling time. NULL if unavailable. Take the maximum across replicas.
+	Backlog pgtype.Int8
+}
+
 type User struct {
 	ID                 uuid.UUID
 	Username           string

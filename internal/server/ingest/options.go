@@ -8,6 +8,7 @@ import (
 	"github.com/markojerkic/svarog/internal/lib/logevent"
 	"github.com/markojerkic/svarog/internal/lib/natsconn"
 	"github.com/markojerkic/svarog/internal/server/logstore"
+	"github.com/markojerkic/svarog/internal/server/performance"
 )
 
 type Writer interface {
@@ -27,9 +28,11 @@ type Options struct {
 	Pool                    *pgxpool.Pool
 	Writer                  Writer
 	Live                    Live
+	Metrics                 *performance.Monitor
 	StreamMaxBytes          int64 // Zero preserves an existing finite limit; new streams default to 1 GiB.
 	AckWait                 time.Duration
-	AllowRetentionMigration bool // Only after backup/preflight and stopping all old writers.
+	BatchWait               time.Duration // Zero uses the default two-second batching window.
+	AllowRetentionMigration bool          // Only after backup/preflight and stopping all old writers.
 }
 
 const (
@@ -42,11 +45,11 @@ const (
 	fetchRows       = 32
 	fetchWait       = 250 * time.Millisecond
 	// A partial batch is committed instead of issuing a pull shorter than this.
-	minFetchWait  = 50 * time.Millisecond
-	batchWait     = 2 * time.Second
-	dbWait        = 10 * time.Second
-	fetchRetryMin = 250 * time.Millisecond
-	fetchRetryMax = 5 * time.Second
+	minFetchWait     = 50 * time.Millisecond
+	defaultBatchWait = 2 * time.Second
+	dbWait           = 10 * time.Second
+	fetchRetryMin    = 250 * time.Millisecond
+	fetchRetryMax    = 5 * time.Second
 	// Every this many consecutive pull failures, confirm that the durable still exists.
 	inspectFetchFailures = 3
 )

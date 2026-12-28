@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/log"
 
 	"github.com/markojerkic/svarog/internal/server/logstore"
+	"github.com/markojerkic/svarog/internal/server/performance"
 )
 
 func (s *Service) commitBatch(ctx context.Context, batch []*pendingLog) error {
@@ -26,13 +27,17 @@ func (s *Service) commitBatch(ctx context.Context, batch []*pendingLog) error {
 			return err
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, dbWait)
+		start := time.Now()
 		results, err := s.writer.Commit(attemptCtx, input)
 		if err == nil {
-			err = s.completeBatch(attemptCtx, batch, results)
+			err = s.completeBatch(attemptCtx, batch, results, start, time.Now())
 			cancel()
 			return err
 		}
 		cancel()
+		if s.metrics != nil {
+			s.metrics.Record(performance.Stats{Failures: 1})
+		}
 		log.Error("Error saving logs", "error", err)
 		if s.live != nil && errors.Is(err, logstore.ErrUncertain) {
 			scopes := make([]logstore.Scope, len(input))
@@ -74,16 +79,24 @@ func (s *Service) commitBatch(ctx context.Context, batch []*pendingLog) error {
 	}
 }
 
-func (s *Service) completeBatch(ctx context.Context, batch []*pendingLog, results []logstore.Result) error {
+func (s *Service) completeBatch(ctx context.Context, batch []*pendingLog, results []logstore.Result, start, committed time.Time) error {
 	if len(results) != len(batch) {
 		return fmt.Errorf("ingest writer returned %d outcomes for %d deliveries", len(results), len(batch))
 	}
 
 	var rows []logstore.Row
+	stats := performance.Stats{Batches: 1, BatchRows: int64(len(batch)), WriteUS: committed.Sub(start).Microseconds()}
 	for i, delivery := range batch {
 		result := results[i]
 		switch result.Outcome {
 		case logstore.Inserted:
+			if s.metrics != nil {
+				if meta, err := delivery.message.Metadata(); err == nil {
+					stats.Insert(committed.Sub(meta.Timestamp))
+				} else {
+					stats.Inserted++
+				}
+			}
 			s.finish(delivery, "acknowledge", delivery.message.Ack)
 			if s.live != nil {
 				rows = append(rows, result.Row)
@@ -95,6 +108,9 @@ func (s *Service) completeBatch(ctx context.Context, batch []*pendingLog, result
 		default:
 			return fmt.Errorf("ingest writer returned unknown outcome %d for delivery %d", result.Outcome, i+1)
 		}
+	}
+	if s.metrics != nil {
+		s.metrics.Record(stats)
 	}
 	if len(rows) > 0 {
 		s.live.AfterCommit(ctx, rows)
