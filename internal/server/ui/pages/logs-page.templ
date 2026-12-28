@@ -15,7 +15,6 @@ import "github.com/markojerkic/svarog/internal/server/ui/components/calendar"
 import "github.com/markojerkic/svarog/internal/server/ui/components/popover"
 import "github.com/markojerkic/svarog/internal/server/ui/shadcnutil"
 import "github.com/markojerkic/svarog/internal/server/i18n"
-import "github.com/markojerkic/svarog/internal/lib/auth"
 import "github.com/markojerkic/svarog/internal/lib/logsearch"
 import "github.com/markojerkic/svarog/internal/server/ui/components/archives"
 import "github.com/markojerkic/svarog/internal/server/ui/components"
@@ -141,9 +140,7 @@ templ LogsPage(props LogsPageProps) {
 				@logRangePicker(props, true)
 			}
 		}
-		if auth.IsAdmin(ctx) {
-			@archives.SettingsSheet()
-		}
+		@archives.SettingsSheet()
 	}
 }
 
@@ -156,7 +153,7 @@ templ logWorkspaceHeader(title string, display LogDisplayOptions, archiveTrigger
 		</div>
 	</header>
 	<div class="log-preferences">
-		if archiveTrigger != nil && auth.IsAdmin(ctx) {
+		if archiveTrigger != nil {
 			@archiveTrigger
 		}
 		@logDisplay(display)

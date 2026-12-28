@@ -126,11 +126,7 @@ func (t *tools) getArchiveDownloadLink(ctx context.Context, request *mcp.CallToo
 	}, nil
 }
 
-// authorizeArchives applies the archive UI's rule: administrators only.
 func (t *tools) authorizeArchives(ctx context.Context, user svarogauth.User, projectID, clientID string) (archive.Scope, error) {
-	if user.Role != svarogauth.ADMIN {
-		return archive.Scope{}, errAdminOnly
-	}
 	scope, err := t.authorizeClient(ctx, user, projectID, clientID)
 	if err != nil {
 		return archive.Scope{}, err

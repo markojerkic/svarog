@@ -90,8 +90,7 @@ func (r *archiveLinkRouter) allowed(ctx context.Context, claims archivelink.Clai
 	if err != nil {
 		return false, err
 	}
-	// Archives are limited to administrators, as in the web UI.
-	if user.NeedsPasswordReset || user.Role != auth.ADMIN {
+	if user.NeedsPasswordReset {
 		return false, nil
 	}
 	hasAccess, err := r.users.UserHasAccessToProject(ctx, user.ID.String(), claims.ProjectID.String())

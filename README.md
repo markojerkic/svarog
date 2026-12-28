@@ -7,7 +7,8 @@ and shows them in a web UI.
   named instances, such as hosts.
 - Live tailing, substring search, date ranges and context around a log line.
 - Scheduled and manual ZIP archiving per client, on disk or in S3-compatible
-  storage. Administrators can search archived logs.
+  storage. Project members can search and download archived logs. Only
+  administrators can configure or start archiving.
 - User accounts with per-project access.
 - An optional [MCP endpoint](#mcp) for AI agents.
 

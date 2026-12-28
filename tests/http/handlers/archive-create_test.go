@@ -69,7 +69,9 @@ func TestArchiveManualCreationRefreshesListWithoutSavingSettings(t *testing.T) {
 	require.Equal(t, []string{"create", "list"}, stub.calls, "Manual creation must build before listing and must not save submitted draft settings")
 	require.Equal(t, scope, stub.createdScope, "Manual creation must use only the authorized project and client from the URL")
 	require.Equal(t, scope, stub.listedScope, "The refreshed list must belong to the archived client")
-	require.Same(t, ctx, stub.createContext, "The synchronous build must use the request context so cancellation reaches the archiver")
+	require.NoError(t, stub.createContext.Err())
+	cancel()
+	require.ErrorIs(t, stub.createContext.Err(), context.Canceled, "Request cancellation must reach the archiver")
 	require.Equal(t, archive.ListQuery{}, stub.query, "The refreshed list must restart at the newest completed archives")
 	require.Contains(t, response.Body.String(), "/archives/"+completed.ID.String(), "The refreshed list must include the newly completed archive download")
 	require.NotContains(t, response.Body.String(), "log-archive-settings-form", "Refreshing archives must preserve unsaved settings in the existing form")
@@ -138,7 +140,7 @@ func TestArchiveManualCreationFailures(t *testing.T) {
 	}
 }
 
-func TestArchiveCreationAndSearchRequireAuthorizedAdmin(t *testing.T) {
+func TestArchiveAccessRestrictions(t *testing.T) {
 	admin := &auth.LoggedInUser{ID: uuid.NewString(), Role: auth.ADMIN}
 	for _, test := range []struct {
 		name     string
@@ -159,14 +161,24 @@ func TestArchiveCreationAndSearchRequireAuthorizedAdmin(t *testing.T) {
 				&projectAccessAuthStub{allowed: test.allowed},
 				&projectAccessProjectsStub{belongs: test.belongs},
 				loggedInGroup(server, test.user))
-			for _, action := range []string{"create", "search"} {
-				request := httptest.NewRequest(http.MethodPost, "/logs/"+projectID+"/"+clientID+"/archives/"+action, nil)
+			routes := []struct{ method, action string }{
+				{http.MethodPost, "create"},
+				{http.MethodGet, "settings"},
+				{http.MethodPost, "settings"},
+				{http.MethodGet, "search"},
+				{http.MethodGet, uuid.NewString()},
+			}
+			for _, route := range routes {
+				if test.allowed && test.belongs && route.method == http.MethodGet && route.action != "settings" {
+					continue
+				}
+				request := httptest.NewRequest(route.method, "/logs/"+projectID+"/"+clientID+"/archives/"+route.action, nil)
 				request.Header.Set("HX-Request", "true")
 				response := httptest.NewRecorder()
 				server.ServeHTTP(response, request)
 				require.Empty(t, stub.calls)
 				require.Equal(t, http.StatusOK, response.Code)
-				require.Equal(t, test.redirect, response.Header().Get("HX-Redirect"), "Unauthorized %s must navigate away", action)
+				require.Equal(t, test.redirect, response.Header().Get("HX-Redirect"), "Unauthorized %s %s must navigate away", route.method, route.action)
 				require.Empty(t, response.Header().Get("HX-Location"))
 			}
 		})

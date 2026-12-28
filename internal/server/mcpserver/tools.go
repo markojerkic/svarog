@@ -73,16 +73,15 @@ func registerTools(server *mcp.Server, t *tools) {
 		Annotations: readOnly(),
 	}, t.getPerformance)
 	mcp.AddTool(server, &mcp.Tool{
-		Name:  "list_archives",
-		Title: "List log archives",
-		Description: "List a client's completed log archives, newest first. Use search_archived_logs to search their contents. " +
-			"Requires the administrator role.",
+		Name:        "list_archives",
+		Title:       "List log archives",
+		Description: "List a client's completed log archives, newest first. Use search_archived_logs to search their contents.",
 		Annotations: readOnly(),
 	}, t.listArchives)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:  "search_archived_logs",
 		Title: "Search archived logs",
-		Description: "Search a client's completed archives for messages in [from, to). Requires the administrator role. " +
+		Description: "Search a client's completed archives for messages in [from, to). " +
 			"Returns total matches and up to 200 records per page, listed from oldest to newest. " +
 			"Repeat this search with older_cursor for the next older page. " +
 			"Messages longer than 2000 characters are truncated. Narrow the time range if the scan limit is exceeded.",
@@ -92,7 +91,7 @@ func registerTools(server *mcp.Server, t *tools) {
 		Name:  "get_archive_download_link",
 		Title: "Get archive download link",
 		Description: "Return a link that downloads an archive ZIP without signing in. It expires after 15 minutes " +
-			"and works only while the user keeps access; treat it as a secret. Requires the administrator role.",
+			"and works only while the user keeps access; treat it as a secret.",
 		Annotations: readOnly(),
 	}, t.getArchiveDownloadLink)
 }
@@ -104,7 +103,6 @@ func readOnly() *mcp.ToolAnnotations {
 var (
 	errToolFailed    = errors.New("the request could not be completed")
 	errNotAccessible = errors.New("the project or client was not found, or you do not have access to it")
-	errAdminOnly     = errors.New("archives are available only to administrators")
 )
 
 type listProjectsInput struct{}

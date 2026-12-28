@@ -1,6 +1,7 @@
 package archives
 
 import "github.com/markojerkic/svarog/internal/lib/archive"
+import "github.com/markojerkic/svarog/internal/lib/auth"
 import "github.com/markojerkic/svarog/internal/server/i18n"
 import "github.com/markojerkic/svarog/internal/server/ui/components/button"
 import "github.com/markojerkic/svarog/internal/server/ui/components/icon"
@@ -12,11 +13,13 @@ type PanelProps struct {
 
 templ Panel(props PanelProps) {
 	<div id="log-archive-view" class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-1 pb-6">
-		@ViewSwitch(props.Settings.ProjectID, props.Settings.ClientID, "archives")
-		@Rule(props.Settings)
-		@RunControl(props.Settings)
+		if auth.IsAdmin(ctx) {
+			@ViewSwitch(props.Settings.ProjectID, props.Settings.ClientID, "archives")
+			@Rule(props.Settings)
+			@RunControl(props.Settings)
+		}
 		@button.Button(button.Props{
-			Href: ArchivePanelURL(props.Settings.ProjectID, props.Settings.ClientID) + "/search",
+			Href:    ArchivePanelURL(props.Settings.ProjectID, props.Settings.ClientID) + "/search",
 			Variant: button.VariantOutline, Attributes: templ.Attributes{"hx-boost": "false"},
 		}) {
 			@icon.Search(icon.Props{Class: "size-4"})

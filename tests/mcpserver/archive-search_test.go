@@ -49,7 +49,7 @@ func TestSearchArchivedLogs(t *testing.T) {
 	id := uuid.New()
 	long := strings.Repeat("č", 2000)
 	call := archiveSearchCaller(t, archiveSearchStub{
-		user: auth.User{ID: uuid.New(), Role: auth.ADMIN}, scope: scope,
+		user: auth.User{ID: uuid.New(), Role: auth.USER}, scope: scope,
 		search: func(got archive.Scope, q archive.SearchQuery) (archive.SearchResult, error) {
 			if got != scope || !q.From.Equal(from) || !q.To.Equal(to) {
 				t.Errorf("unexpected archive search scope %v or time range %v", got, q)
@@ -169,13 +169,10 @@ func TestSearchArchivedLogsRejectsBeforeScan(t *testing.T) {
 		denied.denyProject = true
 		require.True(t, archiveSearchCaller(t, denied)(args).IsError)
 	})
-	t.Run("non-admin with project access", func(t *testing.T) {
+	t.Run("non-admin without project access", func(t *testing.T) {
 		denied := s
 		denied.user.Role = auth.USER
-		args := maps.Clone(args)
-		args["older_cursor"] = "next"
-		result := archiveSearchCaller(t, denied)(args)
-		require.True(t, result.IsError)
-		require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "only to administrators")
+		denied.denyProject = true
+		require.True(t, archiveSearchCaller(t, denied)(args).IsError)
 	})
 }

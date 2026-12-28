@@ -132,21 +132,34 @@ func (s *archiveHTTPStub) Open(_ context.Context, _ archive.Scope, id uuid.UUID)
 
 func newArchiveTestServer(t *testing.T, archiver archive.Archiver) *echo.Echo {
 	t.Helper()
+	return archiveServerForRole(archiver, auth.ADMIN)
+}
+
+func archiveServerForRole(archiver archive.Archiver, role auth.Role) *echo.Echo {
 	e := echo.New()
-	root := e.Group("")
-	root.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
-			c.Set(auth.UserKey.String(), &auth.LoggedInUser{ID: uuid.NewString(), Role: auth.ADMIN})
-			return next(c)
-		}
-	})
+	root := loggedInGroup(e, &auth.LoggedInUser{ID: uuid.NewString(), Role: role})
 	handlers.NewArchiveRouter(archiver, true, archiveAccessAuth{}, archiveAccessProjects{}, root)
 	return e
 }
 
+func TestArchivePanelPermissions(t *testing.T) {
+	path := "/logs/" + projectID + "/" + clientID + "/archives"
+	for _, role := range []auth.Role{auth.USER, auth.ADMIN} {
+		server := archiveServerForRole(&archiveHTTPStub{}, role)
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, response.Code)
+		body := response.Body.String()
+		require.Contains(t, body, path+"/search")
+		require.Contains(t, body, `id="log-archive-list"`)
+		require.Equal(t, role == auth.ADMIN, strings.Contains(body, path+"/settings"))
+		require.Equal(t, role == auth.ADMIN, strings.Contains(body, path+"/create"))
+	}
+}
+
 func TestArchiveSearchFromURL(t *testing.T) {
 	stub := &archiveHTTPStub{}
-	server := newArchiveTestServer(t, stub)
+	server := archiveServerForRole(stub, auth.USER)
 	path := "/logs/" + uuid.NewString() + "/" + uuid.NewString() + "/archives/search"
 	get := func(query url.Values) *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
@@ -206,7 +219,7 @@ func TestArchiveDownloadStreamsOnlyTheRequestedArchive(t *testing.T) {
 		Archive: archive.Archive{ID: archiveID, FileName: `../secret/archive.zip`, SizeBytes: 9},
 		Content: content,
 	}}
-	server := newArchiveTestServer(t, stub)
+	server := archiveServerForRole(stub, auth.USER)
 
 	request := httptest.NewRequest(http.MethodGet, "/logs/"+projectID.String()+"/"+clientID.String()+"/archives/"+archiveID.String(), nil)
 	response := httptest.NewRecorder()
@@ -228,7 +241,7 @@ func TestArchiveDownloadStreamsOnlyTheRequestedArchive(t *testing.T) {
 }
 
 type archiveLinkAuth struct {
-	archiveAccessAuth
+	projectAccessAuthStub
 	user auth.User
 }
 
@@ -237,7 +250,8 @@ func (a *archiveLinkAuth) GetUserByID(context.Context, string) (auth.User, error
 }
 
 func TestSignedArchiveDownload(t *testing.T) {
-	users := &archiveLinkAuth{user: auth.User{ID: uuid.New(), Role: auth.ADMIN}}
+	users := &archiveLinkAuth{user: auth.User{ID: uuid.New(), Role: auth.USER}}
+	users.allowed = true
 	content := &trackingReader{Reader: strings.NewReader("zip-bytes")}
 	archiveID := uuid.New()
 	stub := &archiveHTTPStub{download: archive.Download{
@@ -266,9 +280,9 @@ func TestSignedArchiveDownload(t *testing.T) {
 	require.Equal(t, "zip-bytes", response.Body.String(), "The signed link must stream the archive")
 
 	stub.opened = uuid.Nil
-	users.user.Role = auth.USER
-	require.Equal(t, http.StatusNotFound, download(token).Code, "Losing the administrator role must invalidate a previously issued link")
-	users.user.Role = auth.ADMIN
+	users.allowed = false
+	require.Equal(t, http.StatusNotFound, download(token).Code, "Losing project access must invalidate a previously issued link")
+	users.allowed = true
 	claims.ExpiresAt = time.Now().Add(-time.Minute)
 	require.Equal(t, http.StatusNotFound, download(signer.Sign(claims)).Code, "An expired link must be rejected")
 	claims.ExpiresAt = time.Now().Add(archivelink.TTL)

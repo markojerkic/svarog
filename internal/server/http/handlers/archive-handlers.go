@@ -46,12 +46,12 @@ func NewArchiveRouter(
 	group := e.Group(
 		"/logs/:projectId/:clientId/archives",
 		middleware.RequiresProjectAccessMiddleware(authService, projectsService),
-		middleware.RequiresRoleMiddleware(auth.ADMIN),
 	)
+	adminOnly := middleware.RequiresRoleMiddleware(auth.ADMIN)
 	group.GET("", router.getPanel)
-	group.GET("/settings", router.getSettings)
-	group.POST("/settings", router.saveSettings)
-	group.POST("/create", router.createArchive)
+	group.GET("/settings", adminOnly(router.getSettings))
+	group.POST("/settings", adminOnly(router.saveSettings))
+	group.POST("/create", adminOnly(router.createArchive))
 	group.GET("/list", router.listArchives)
 	group.GET("/search", router.searchArchives)
 	group.GET("/:archiveId", router.downloadArchive)
@@ -65,11 +65,15 @@ func (a *ArchiveRouter) getPanel(c *echo.Context) error {
 	if err != nil {
 		return archiveJSONError(c, http.StatusBadRequest, i18n.T(c.Request().Context(), "auth.invalid_ids"))
 	}
-	policy, err := a.archiver.GetPolicy(c.Request().Context(), scope)
-	if err != nil {
-		return archiveError(c, err, i18n.T(c.Request().Context(), "archives.load_failed"))
+	ctx := c.Request().Context()
+	var policy archive.Policy
+	if auth.IsAdmin(ctx) {
+		policy, err = a.archiver.GetPolicy(ctx, scope)
+		if err != nil {
+			return archiveError(c, err, i18n.T(ctx, "archives.load_failed"))
+		}
 	}
-	page, err := a.archiver.List(c.Request().Context(), scope, archive.ListQuery{})
+	page, err := a.archiver.List(ctx, scope, archive.ListQuery{})
 	if err != nil {
 		return archiveError(c, err, i18n.T(c.Request().Context(), "archives.list_failed"))
 	}
